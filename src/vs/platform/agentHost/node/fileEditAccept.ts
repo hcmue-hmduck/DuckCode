@@ -63,7 +63,7 @@ async function isPartialFileEditAcceptRecord(db: Pick<ISessionDatabase, 'readFil
  * file doesn't exist.
  */
 export function getFileEditAcceptedContent(record: IFileEditRecord, content: IFileEditContent): Uint8Array | undefined {
-	return record.kind === FileEditKind.Delete ? undefined : content.beforeContent ?? new Uint8Array();
+	return record.kind === FileEditKind.Delete || record.kind === FileEditKind.Create ? undefined : content.beforeContent ?? new Uint8Array();
 }
 
 /** Reads the content that `record`, which records accepting a file's changes, accepted, `undefined` meaning the file doesn't exist. */
@@ -118,6 +118,18 @@ export function createFileEditAcceptRecord(turnId: string, filePath: string, acc
  */
 export function createPartialFileEditAcceptRecord(turnId: string, filePath: string, accepted: Uint8Array, current: Uint8Array): IFileEditRecord & IFileEditContent {
 	return createAcceptRow(turnId, filePath, FileEditKind.Edit, accepted, current);
+}
+
+/**
+ * Builds the edit row that makes the Working Set compare a file's `current` content with `baseline`,
+ * as after restoring a checkpoint; `undefined` content meaning that the file doesn't exist.
+ */
+export function createFileEditBaselineRecord(turnId: string, filePath: string, baseline: Uint8Array | undefined, current: Uint8Array | undefined): IFileEditRecord & IFileEditContent {
+	return current !== undefined && baseline === undefined
+		? createAcceptRow(turnId, filePath, FileEditKind.Create, undefined, current)
+		: current === undefined || baseline === undefined
+			? createFileEditAcceptRecord(turnId, filePath, current)
+			: createPartialFileEditAcceptRecord(turnId, filePath, baseline, current);
 }
 
 function createAcceptRow(turnId: string, filePath: string, kind: FileEditKind, accepted: Uint8Array | undefined, current: Uint8Array | undefined): IFileEditRecord & IFileEditContent {

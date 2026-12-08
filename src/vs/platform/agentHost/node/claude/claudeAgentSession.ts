@@ -677,7 +677,10 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				telemetry,
 				traceContext,
 				getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
-				onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, agentMergeRestrictedMcpServerNames),
+				onPreToolUse: async (toolName, input, toolUseId) => {
+					await this._pipeline?.prepareFileEdit(toolUseId, toolName, input);
+					return this._restrictAgentMergeGitHubTool(toolName, input, agentMergeRestrictedMcpServerNames);
+				},
 			},
 			ctx.transport,
 			data => this._logService.error(`[Claude SDK stderr] ${data}`),
@@ -828,7 +831,10 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 					telemetry,
 					traceContext,
 					getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
-					onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, rebuildAgentMergeRestrictedMcpServerNames),
+					onPreToolUse: async (toolName, input, toolUseId) => {
+						await this._pipeline?.prepareFileEdit(toolUseId, toolName, input);
+						return this._restrictAgentMergeGitHubTool(toolName, input, rebuildAgentMergeRestrictedMcpServerNames);
+					},
 				},
 				rebuildTransport,
 				data => this._logService.error(`[Claude SDK stderr] ${data}`),

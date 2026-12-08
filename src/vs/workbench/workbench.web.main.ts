@@ -153,9 +153,6 @@ import './contrib/preferences/browser/keyboardLayoutPicker.js';
 // Debug
 import './contrib/debug/browser/extensionHostDebugService.js';
 
-// Welcome Banner
-import './contrib/welcomeBanner/browser/welcomeBanner.contribution.js';
-
 // Webview
 import './contrib/webview/browser/webview.web.contribution.js';
 
@@ -175,9 +172,6 @@ import './contrib/tags/browser/workspaceTagsService.js';
 
 // Issues
 import './contrib/issue/browser/issue.contribution.js';
-
-// Surveys
-import './contrib/surveys/browser/survey.contribution.js';
 
 // Splash
 import './contrib/splash/browser/splash.contribution.js';

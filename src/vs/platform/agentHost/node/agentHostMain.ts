@@ -27,9 +27,9 @@ import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateM
 import { IAgentConfigurationService, seedMultipleChatProvidersFromEnvironment } from './agentConfigurationService.js';
 import { IAgentHostCompletions } from './agentHostCompletions.js';
 import { IAgentHostClientConnectionService } from './agentHostClientConnectionService.js';
-import { CopilotAgent } from './copilot/copilotAgent.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
+import { AntigravityAgent, findAntigravityExecutable } from './antigravity/antigravityAgent.js';
 import { CodexAgent } from './codex/codexAgent.js';
 import { CodexSdkPackage } from './codex/codexSdk.js';
 import { createCodexProviderConfiguration } from './codex/codexProviderConfiguration.js';
@@ -244,7 +244,6 @@ async function startAgentHost(): Promise<void> {
 			}, heartbeat => parentPort.postMessage(toAgentHostHeartbeatMessage(heartbeat)), { heapLimitBytes: getHeapStatistics().heap_size_limit }));
 		}
 		markStartupPhase('providers');
-		providerService.registerProvider(instantiationService.createInstance(CopilotAgent));
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the starters). Claude defaults to on.
@@ -281,6 +280,12 @@ async function startAgentHost(): Promise<void> {
 			registerCodexIfEnabled();
 			disposables.add(agentConfigurationService.onDidRootConfigChange(registerCodexIfEnabled));
 		}
+		// Antigravity runs the user's own CLI, so it is only offered where that is installed.
+		void findAntigravityExecutable().then(executable => {
+			if (executable && !disposables.isDisposed) {
+				providerService.registerProvider(instantiationService.createInstance(AntigravityAgent, executable));
+			}
+		}, error => logService.warn('Failed to look for the Antigravity CLI', error));
 		completionTriggerCharacters = runtimeServices.completions.triggerCharacters;
 	} catch (err) {
 		logService.error('Failed to create AgentService', err);

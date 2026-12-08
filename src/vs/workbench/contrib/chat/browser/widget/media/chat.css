@@ -1324,7 +1324,7 @@ have to be updated for changes to the rules above, or to support more deeply nes
  * comes last. Keep them adjacent and in this order.
  */
 .interactive-session .interactive-input-part {
-	--chat-input-radius: var(--vscode-cornerRadius-large);
+	--chat-input-radius: var(--vscode-cornerRadius-xLarge);
 }
 
 .quick-input-widget .interactive-session .interactive-input-part {
@@ -3907,7 +3907,7 @@ have to be updated for changes to the rules above, or to support more deeply nes
 		background-clip: text;
 		-webkit-background-clip: text;
 		-webkit-text-fill-color: transparent;
-		animation: chat-thinking-shimmer 2s steps(60, end) infinite;
+		animation: chat-thinking-shimmer 2s steps(8, end) infinite;
 		will-change: background-position;
 	}
 
@@ -4599,8 +4599,8 @@ have to be updated for changes to the rules above, or to support more deeply nes
 
 	.interactive-item-container.interactive-request .value .rendered-markdown {
 		background-color: var(--vscode-chat-requestBubbleBackground);
-		border-radius: var(--vscode-cornerRadius-medium);
-		padding: 8px 12px;
+		border-radius: var(--vscode-cornerRadius-xLarge);
+		padding: var(--vscode-spacing-size80) var(--vscode-spacing-size120);
 		max-width: 90%;
 		margin-left: auto;
 		width: fit-content;
@@ -4978,10 +4978,6 @@ have to be updated for changes to the rules above, or to support more deeply nes
 		width: 50px;
 	}
 
-	.request-hover.checkpoints-enabled {
-		top: 15px;
-	}
-
 	.request-hover.editing {
 		opacity: 1 !important;
 	}
@@ -5182,11 +5178,6 @@ have to be updated for changes to the rules above, or to support more deeply nes
 		}
 	}
 
-	.checkpoint-container {
-		opacity: 0;
-		transition: opacity 0.1s ease-in-out;
-	}
-
 	.checkpoint-restore-container {
 		margin-top: 10px;
 
@@ -5211,10 +5202,6 @@ have to be updated for changes to the rules above, or to support more deeply nes
 		}
 	}
 
-	.checkpoint-container:focus-within,
-	.checkpoint-container.group-hovered,
-	.checkpoint-container:has(.chat-restore-checkpoint-item.confirming),
-	.interactive-item-container.interactive-request:not(.editing):hover .checkpoint-container,
 	.monaco-tree-sticky-row .interactive-item-container.interactive-request .request-hover {
 		opacity: 1;
 	}

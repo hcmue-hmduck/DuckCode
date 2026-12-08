@@ -233,7 +233,7 @@ export class SessionTypePickerActionItem extends ChatInputPickerActionViewItem {
 
 		const actionBarActionProvider: IActionProvider = {
 			getActions: () => {
-				return [this._getLearnMore()];
+				return [];
 			}
 		};
 

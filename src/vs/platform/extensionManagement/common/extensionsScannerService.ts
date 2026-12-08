@@ -220,6 +220,11 @@ export abstract class AbstractExtensionsScannerService extends Disposable implem
 		const [defaultSystemExtensions, devSystemExtensions] = await Promise.all(promises);
 		let allSystemExtensions = [...defaultSystemExtensions, ...devSystemExtensions];
 
+		if (this.productService.excludedBuiltInExtensions?.length) {
+			const excluded = new Set(this.productService.excludedBuiltInExtensions.map(id => id.toLowerCase()));
+			allSystemExtensions = allSystemExtensions.filter(extension => !excluded.has(extension.identifier.id.toLowerCase()));
+		}
+
 		if (this.environmentService.skipBuiltinExtensions?.length) {
 			const skipSet = new Set(this.environmentService.skipBuiltinExtensions.map(id => id.toLowerCase()));
 			allSystemExtensions = allSystemExtensions.filter(ext => !skipSet.has(ext.identifier.id.toLowerCase()));

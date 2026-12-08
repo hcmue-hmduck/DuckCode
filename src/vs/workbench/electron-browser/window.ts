@@ -776,33 +776,6 @@ export class NativeWindow extends BaseWindow {
 			}
 		}
 
-		// macOS 13 and 14 warning
-		if (isMacintosh) {
-			const majorVersion = this.nativeEnvironmentService.os.release.split('.')[0];
-			const eolReleases = new Map<string, string>([
-				['22', 'macOS Ventura'],
-				['23', 'macOS Sonoma'],
-			]);
-
-			if (eolReleases.has(majorVersion)) {
-				const message = localize('macoseolmessage', "{0} on {1} will soon stop receiving updates. Consider upgrading your macOS version.", this.productService.nameLong, eolReleases.get(majorVersion));
-
-				this.notificationService.prompt(
-					Severity.Warning,
-					message,
-					[{
-						label: localize('learnMore', "Learn More"),
-						run: () => this.openerService.open(URI.parse('https://aka.ms/vscode-faq-old-macOS'))
-					}],
-					{
-						neverShowAgain: { id: `macoseol.${majorVersion}`, isSecondary: true, scope: NeverShowAgainScope.APPLICATION },
-						priority: NotificationPriority.URGENT,
-						sticky: true
-					}
-				);
-			}
-		}
-
 		// Linux arm32 warning
 		if (isLinux && this.nativeEnvironmentService.os.arch === 'arm') {
 			const message = localize('linuxarm32eolmessage', "{0} on 32-bit ARM Linux will soon stop receiving updates. Consider using a 64-bit version of {0} and a 64-bit operating system.", this.productService.nameLong);

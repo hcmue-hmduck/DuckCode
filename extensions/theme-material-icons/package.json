@@ -1,0 +1,23 @@
+{
+	"name": "theme-material-icons",
+	"displayName": "Material Icon Theme",
+	"description": "Material Design icons, from PKief/vscode-material-icon-theme",
+	"categories": [
+		"Themes"
+	],
+	"version": "5.41.0",
+	"publisher": "vscode",
+	"license": "MIT",
+	"engines": {
+		"vscode": "*"
+	},
+	"contributes": {
+		"iconThemes": [
+			{
+				"id": "material-icon-theme",
+				"label": "Material Icon Theme",
+				"path": "./fileicons/material-icons.json"
+			}
+		]
+	}
+}

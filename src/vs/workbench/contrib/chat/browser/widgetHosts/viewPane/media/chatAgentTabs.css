@@ -1,0 +1,84 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.chat-agent-tabs {
+	display: none;
+	flex: 0 0 36px; /* matches ChatAgentTabs.HEIGHT */
+	box-sizing: border-box;
+	padding: 0 var(--vscode-spacing-size80);
+	border-bottom: 1px solid var(--vscode-panel-border);
+
+	&.visible {
+		display: flex;
+	}
+}
+
+.chat-agent-tabs .chat-agent-tab {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--vscode-spacing-size60);
+	flex: 1 1 auto;
+	min-width: 0;
+	margin-bottom: -1px;
+	padding: 0 var(--vscode-spacing-size40);
+	border: none;
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: var(--vscode-panelTitle-inactiveForeground);
+	font-family: inherit;
+	font-size: var(--vscode-bodyFontSize);
+	cursor: pointer;
+
+	&[hidden] {
+		display: none;
+	}
+
+	&:hover {
+		color: var(--vscode-panelTitle-activeForeground);
+	}
+
+	&.active {
+		color: var(--vscode-panelTitle-activeForeground);
+		border-bottom-color: var(--vscode-panelTitle-activeBorder);
+	}
+
+	&:focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -2px;
+	}
+
+	.codicon {
+		flex-shrink: 0;
+		color: inherit;
+	}
+}
+
+.chat-agent-tabs .chat-agent-tab-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chat-agent-tabs .chat-agent-tab-progress {
+	display: none;
+	flex-shrink: 0;
+	width: 6px;
+	height: 6px;
+	border-radius: var(--vscode-cornerRadius-circle);
+	background: var(--vscode-progressBar-background);
+}
+
+.chat-agent-tabs .chat-agent-tab.working .chat-agent-tab-progress {
+	display: block;
+}
+
+/* The tabs already name the agent of the chat. */
+.chat-agent-tabs.visible ~ .voice-agent-controls-wrapper {
+	.chat-view-title-harness,
+	.chat-view-title-separator {
+		display: none;
+	}
+}

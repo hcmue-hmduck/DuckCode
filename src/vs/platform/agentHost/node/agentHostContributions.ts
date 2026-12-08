@@ -14,6 +14,7 @@ import { AgentHostCheckoutOperationContribution } from './agentHostCheckoutOpera
 import { IAgentHostStateManager } from './agentHostStateManager.js';
 import { AgentHostCommitOperationContribution } from './agentHostCommitOperationProvider.js';
 import { IAgentHostCompletions } from './agentHostCompletions.js';
+import { AgentHostRestoreChangesOperationContribution } from './agentHostRestoreChangesOperation.js';
 import { AgentHostDiscardChangesOperationContribution } from './agentHostDiscardChangesOperationProvider.js';
 import { AgentHostFileCompletionProvider } from './agentHostFileCompletionProvider.js';
 import { AgentHostMergeOperationContribution } from './agentHostMergeOperationProvider.js';
@@ -41,6 +42,7 @@ export function activateAgentHostContributions(accessor: ServicesAccessor, insta
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostMergeOperationContribution)));
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostSyncOperationContribution)));
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostAcceptChangesOperationContribution)));
+		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostRestoreChangesOperationContribution)));
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostDiscardChangesOperationContribution)));
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostCheckoutOperationContribution)));
 		store.add(changesetOperationService.registerContribution(instantiationService.createInstance(AgentHostBaseBranchOperationContribution)));

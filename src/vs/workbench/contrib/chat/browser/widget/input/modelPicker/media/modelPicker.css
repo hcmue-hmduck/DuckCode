@@ -1730,3 +1730,11 @@
 		animation: none;
 	}
 }
+
+/* All that an agent tells about its model is shown, on up to two lines. */
+.action-widget .monaco-list-row.action.chat-model-picker-agent-model .detail {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+}

@@ -146,6 +146,8 @@ export interface IProductConfiguration {
 	readonly sharedDataFolderName: string; // location for shared data (e.g. ~/.vscode-insiders-shared)
 
 	readonly builtInExtensions?: IBuiltInExtension[];
+	/** Ids of extensions in the `extensions` folder that are neither loaded nor packaged. */
+	readonly excludedBuiltInExtensions?: readonly string[];
 	readonly walkthroughMetadata?: IProductWalkthrough[];
 	readonly featuredExtensions?: IFeaturedExtension[];
 

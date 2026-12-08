@@ -17,7 +17,7 @@ import { ServicesAccessor } from '../../../../../../platform/instantiation/commo
 import { IWorkbenchContribution } from '../../../../../common/contributions.js';
 import { IAgentSdkSetupService, type AgentSdkSetupState } from '../../../../../services/agentHost/browser/agentSdkSetupService.js';
 import { ICodexAccountService } from '../../../../../services/agentHost/browser/codexAccountService.js';
-import { ChatEntitlement, IChatEntitlementService } from '../../../../../services/chat/common/chatEntitlementService.js';
+import { IChatEntitlementService } from '../../../../../services/chat/common/chatEntitlementService.js';
 import { hasAnyModelTargetingSessionType } from '../sessionTypeAvailability.js';
 import { ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatInputNotification, IChatInputNotificationAction, IChatInputNotificationService } from '../../widget/input/chatInputNotificationService.js';
 import { ILanguageModelsService } from '../../../common/languageModels.js';
@@ -316,10 +316,6 @@ export class AgentHostSdkSetupNotificationContribution extends Disposable implem
 	}
 
 	private _update(): void {
-		const entitlement = this._chatEntitlementService.entitlement;
-		const entitlementResolved = entitlement !== ChatEntitlement.Unresolved;
-		const signedIn = this._defaultAccountService.currentDefaultAccount !== null
-			|| (entitlementResolved && entitlement !== ChatEntitlement.Unknown);
 		const displayNames = getAgentDisplayNames(this._agentHostService.rootState.value);
 		const stale = new Set(this._shown.keys());
 		for (const setup of this._agentSdkSetupService.setups) {
@@ -340,8 +336,9 @@ export class AgentHostSdkSetupNotificationContribution extends Disposable implem
 						? 'available'
 						: 'unresolved';
 			const state = getAgentSdkSetupState({
-				signedIn,
-				entitlementResolved,
+				// A GitHub account provides no models in this build, so each agent needs its own account.
+				signedIn: false,
+				entitlementResolved: true,
 				download: setup.download,
 				downloadRequested: this._agentSdkSetupService.isDownloadPending(setup.agent),
 				hasModels,
@@ -354,7 +351,7 @@ export class AgentHostSdkSetupNotificationContribution extends Disposable implem
 				this._lastReported.set(setup.agent, toReport);
 				this._agentSdkSetupService.reportSetupState(setup.agent, toReport);
 			}
-			const notification = createAgentSdkSetupNotification(setup, displayName, state, hasModels, !signedIn);
+			const notification = createAgentSdkSetupNotification(setup, displayName, state, hasModels, false);
 			if (!notification) {
 				continue;
 			}

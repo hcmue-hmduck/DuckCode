@@ -21,7 +21,7 @@ export const chatProgressConfigurationProperties = {
 	},
 	[ChatConfiguration.PersistentProgress]: {
 		type: 'string',
-		default: ChatProgressAnimation.Draw,
+		default: ChatProgressAnimation.DrawMonochromeNoIcon,
 		enum: Object.values(ChatProgressAnimation),
 		enumItemLabels: [
 			localize('chat.progressAnimation.off.label', "Off"),

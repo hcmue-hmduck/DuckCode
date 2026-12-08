@@ -159,12 +159,13 @@ Registry.as<IConfigurationRegistry>(ConfigExt.Configuration).registerConfigurati
 });
 
 // -- track leaking disposables, those that get GC'ed before having been disposed
+// Records a stack for each disposable, which is too slow for a build that is used every day, so it is opt-in.
 
 
 class DisposableTracking {
 	static readonly Id = 'perf.disposableTracking';
 	constructor(@IEnvironmentService envService: IEnvironmentService) {
-		if (!envService.isBuilt && !envService.extensionTestsLocationURI && !env['VSCODE_DEV_DISABLE_DISPOSABLE_TRACKING']) {
+		if (!envService.isBuilt && !envService.extensionTestsLocationURI && env['VSCODE_DEV_DISPOSABLE_TRACKING']) {
 			setDisposableTracker(new GCBasedDisposableTracker());
 		}
 	}

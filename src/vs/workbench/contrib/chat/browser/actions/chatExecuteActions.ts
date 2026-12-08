@@ -510,6 +510,8 @@ export class OpenModePickerAction extends Action2 {
 						ChatContextKeys.inQuickChat.negate(),
 						// Hide the agent picker while a delegation (continue in) target is pending
 						ChatContextKeys.hasPendingDelegationTarget.negate(),
+						// Agent Host sessions have their own mode picker below the input
+						ChatContextKeyExprs.isAgentHostSession.negate(),
 						ContextKeyExpr.or(
 							ChatContextKeys.lockedToCodingAgent.negate(),
 							ChatContextKeys.chatSessionHasCustomAgentTarget)),
@@ -559,6 +561,8 @@ export class OpenSessionTargetPickerAction extends Action2 {
 						ChatContextKeys.location.isEqualTo(ChatAgentLocation.Chat),
 						ChatContextKeys.inQuickChat.negate(),
 						IsSessionsWindowContext.negate(),
+						// The chat view has tabs for the agents
+						ChatContextKeys.inChatEditor,
 						ChatContextKeys.chatSessionIsEmpty),
 					group: 'navigation',
 				},

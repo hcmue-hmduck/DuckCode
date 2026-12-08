@@ -21,6 +21,7 @@ import { ManageAccountPreferencesForMcpServerAction } from './actions/manageAcco
 import { ManageTrustedMcpServersForAccountAction } from './actions/manageTrustedMcpServersForAccountAction.js';
 import { RemoveDynamicAuthenticationProvidersAction } from './actions/manageDynamicAuthenticationProvidersAction.js';
 import { ManageAccountsAction } from './actions/manageAccountsAction.js';
+import { GitHubSignInStateContribution, SignInWithGitHubAction } from './actions/signInWithGitHubAction.js';
 
 const codeExchangeProxyCommand = CommandsRegistry.registerCommand('workbench.getCodeExchangeProxyEndpoints', function (accessor, _) {
 	const environmentService = accessor.get(IBrowserWorkbenchEnvironmentService);
@@ -88,6 +89,7 @@ class AuthenticationContribution extends Disposable implements IWorkbenchContrib
 	}
 
 	private _registerActions(): void {
+		this._register(registerAction2(SignInWithGitHubAction));
 		this._register(registerAction2(ManageAccountsAction));
 		this._register(registerAction2(SignOutOfAccountAction));
 		this._register(registerAction2(ManageTrustedExtensionsForAccountAction));
@@ -214,3 +216,4 @@ registerWorkbenchContribution2(AuthenticationContribution.ID, AuthenticationCont
 registerWorkbenchContribution2(AuthenticationUsageContribution.ID, AuthenticationUsageContribution, WorkbenchPhase.Eventually);
 // registerWorkbenchContribution2(AuthenticationExtensionsContribution.ID, AuthenticationExtensionsContribution, WorkbenchPhase.Eventually);
 // registerWorkbenchContribution2(AuthenticationMcpContribution.ID, AuthenticationMcpContribution, WorkbenchPhase.Eventually);
+registerWorkbenchContribution2(GitHubSignInStateContribution.ID, GitHubSignInStateContribution, WorkbenchPhase.AfterRestored);

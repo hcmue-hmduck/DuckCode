@@ -726,7 +726,7 @@
 		background-clip: text;
 		-webkit-background-clip: text;
 		-webkit-text-fill-color: transparent;
-		animation: chat-thinking-shimmer 2s steps(60, end) infinite;
+		animation: chat-thinking-shimmer 2s steps(8, end) infinite;
 		will-change: background-position;
 	}
 

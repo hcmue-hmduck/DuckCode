@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKMessage, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IReference, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -16,7 +16,7 @@ import { AgentSignal, type IAgentChatOwnerRef } from '../../common/agent.js';
 import type { IAgentHostClientTelemetryContext } from '../../common/agentHostTelemetry.js';
 import { ISessionDatabase } from '../../common/sessionDataService.js';
 import { ActionType } from '../../common/state/sessionActions.js';
-import { DeferredPromise } from '../../../../base/common/async.js';
+import { DeferredPromise, RunOnceScheduler } from '../../../../base/common/async.js';
 import { ClaudePromptQueue, IPendingSdkMessage } from './claudePromptQueue.js';
 import { ClaudeSdkMessageRouter } from './claudeSdkMessageRouter.js';
 import type { SubagentRegistry } from './claudeSubagentRegistry.js';
@@ -29,6 +29,12 @@ import type { SessionClientToolsModel } from './clientTools/claudeSessionClientT
 export interface IRematerializer {
 	rematerialize(reason: 'restart' | 'recover'): Promise<{ readonly warm: WarmQuery; readonly abortController: AbortController }>;
 }
+
+/** How long the SDK subprocess outlives its last activity. It holds well over 100 MB, and the next send resumes the conversation in a new one. */
+const IDLE_SHUTDOWN_MS = 10 * 60 * 1000;
+
+/** Tools whose effects live in the subprocess and are lost with it. */
+const SCHEDULING_TOOLS: ReadonlySet<string> = new Set(['CronCreate', 'ScheduleWakeup']);
 
 interface IInterruptFailure {
 	readonly error: unknown;
@@ -107,13 +113,18 @@ export class ClaudeSdkPipeline extends Disposable {
 	 * client-side enablement separately.
 	 */
 	async snapshotResolvedCustomizations(): Promise<ISdkResolvedCustomizations> {
+		if (this._isIdleShutdown && this._lastResolvedCustomizations) {
+			// Showing customizations is no reason to start the subprocess again.
+			return this._lastResolvedCustomizations;
+		}
 		const query = await this._ensureQueryBound();
 		const [commands, agents, mcpServers] = await Promise.all([
 			query.supportedCommands(),
 			query.supportedAgents(),
 			query.mcpServerStatus(),
 		]);
-		return { commands, agents, mcpServers, plugins: this._initPlugins };
+		this._lastResolvedCustomizations = { commands, agents, mcpServers, plugins: this._initPlugins };
+		return this._lastResolvedCustomizations;
 	}
 
 	/** Returns the original configured names of the live session's MCP servers. */
@@ -172,6 +183,7 @@ export class ClaudeSdkPipeline extends Disposable {
 	 * operate on a disposed stream. Then lazily bind if nothing is bound yet.
 	 */
 	private async _ensureQueryBound(): Promise<Query> {
+		this._idleShutdownScheduler.schedule();
 		if (this._needsRebind) {
 			await this._rebindQuery('recover');
 		}
@@ -232,6 +244,13 @@ export class ClaudeSdkPipeline extends Disposable {
 
 	/** Set when the consumer loop ends in error (cancellation OR crash). Read by {@link send} to trigger rebind. */
 	private _needsRebind = false;
+
+	private readonly _idleShutdownScheduler = this._register(new RunOnceScheduler(() => this._shutdownIfIdle(), IDLE_SHUTDOWN_MS));
+	/** Set while the subprocess is stopped for being idle, until the next rebind. */
+	private _isIdleShutdown = false;
+	private _lastResolvedCustomizations: ISdkResolvedCustomizations | undefined;
+	private _hasBackgroundTasks = false;
+	private _hasSchedule = false;
 
 	/** Tracks whether the consumer loop is currently draining {@link _query}. */
 	private _consumerLoopRunning = false;
@@ -345,6 +364,11 @@ export class ClaudeSdkPipeline extends Disposable {
 		this._rematerializer = rematerializer;
 	}
 
+	/** Call before a tool runs, and await it: reads the file the tool is about to edit. */
+	prepareFileEdit(toolUseId: string, toolName: string, input: unknown): Promise<void> {
+		return this._router.prepareFileEdit(toolUseId, toolName, input, this._currentPermissionMode);
+	}
+
 	/**
 	 * Seed the current + applied config from materialize-time `Options`.
 	 * The SDK already starts with these values, so we mark them as both
@@ -431,6 +455,7 @@ export class ClaudeSdkPipeline extends Disposable {
 	 * the attached rematerializer before queueing.
 	 */
 	async send(prompt: SDKUserMessage, turnId: string, clientContext?: IAgentHostClientTelemetryContext): Promise<void> {
+		this._idleShutdownScheduler.schedule();
 		if (this._needsRebind) {
 			await this._rebindQuery('recover');
 		}
@@ -527,6 +552,30 @@ export class ClaudeSdkPipeline extends Disposable {
 		})();
 		this._abortOperation = { controller, shutdown, result };
 		return result;
+	}
+
+	/** Stops the subprocess of a chat nobody has used for a while, unless it still works on something. */
+	private _shutdownIfIdle(): void {
+		if (this._needsRebind || !this._query || !this._rematerializer || !this._isResumed) {
+			return;
+		}
+		if (this.hasActiveTurn || this._hasBackgroundTasks || this._hasSchedule) {
+			this._idleShutdownScheduler.schedule();
+			return;
+		}
+		this._logService.info(`[Claude:${this.sessionId}] stopping the idle SDK subprocess`);
+		this._isIdleShutdown = true;
+		this.abort().catch(err => this._logService.warn(`[ClaudeSdkPipeline:${this.sessionId}] idle shutdown failed: ${err}`));
+	}
+
+	/** Notes what {@link _shutdownIfIdle} must not interrupt. */
+	private _trackActivity(message: SDKMessage): void {
+		this._idleShutdownScheduler.schedule();
+		if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+			this._hasBackgroundTasks = message.tasks.some(task => !task.ambient);
+		} else if (message.type === 'assistant') {
+			this._hasSchedule ||= message.message.content.some(block => block.type === 'tool_use' && SCHEDULING_TOOLS.has(block.name));
+		}
 	}
 
 	private async _interruptAndAbort(query: Query, warm: WarmQuery, controller: AbortController): Promise<IInterruptFailure | undefined> {
@@ -712,6 +761,10 @@ export class ClaudeSdkPipeline extends Disposable {
 		this._bindAbortController(built.abortController);
 		this._queue.resetForRebind();
 		this._needsRebind = false;
+		this._isIdleShutdown = false;
+		this._hasBackgroundTasks = false;
+		this._hasSchedule = false;
+		this._idleShutdownScheduler.schedule();
 		// New SDK starts with the materializer's `Options.model` / effort /
 		// permissionMode but we don't trust that to match `_currentModel`
 		// etc. — reset the applied cache and let `_replayCurrentConfig`
@@ -748,6 +801,7 @@ export class ClaudeSdkPipeline extends Disposable {
 				if (signal.aborted || this._needsRebind || this._query !== query) {
 					continue;
 				}
+				this._trackActivity(message);
 				if (message.type === 'system' && message.subtype === 'init') {
 					// Capture the loaded native-plugin list on every init (incl.
 					// resume / post-rebind) so the post-materialize filter is fresh.

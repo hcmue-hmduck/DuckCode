@@ -32,10 +32,12 @@ import { createSchema, platformRootSchema, platformSessionSchema, schemaProperty
 import { isAgentHostWorkspaceTrusted } from '../../common/agentHostWorkspaceTrust.js';
 import { createPricingMetaFromBilling, normalizeCAPIBilling, type ICAPIModelBilling } from '../../common/meta/agentModelMeta.js';
 import { ContextSizeConfigKey, createContextSizeConfigSchemaProperty, createContextSizeConfigSchemaPropertyFromLimits, getModelContextSize } from '../../common/agentModelConfiguration.js';
-import { CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID, createAgentModelGroupMeta, createAgentModelSourceMeta } from '../../common/agentModelSource.js';
+import { CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID, createAgentModelDescriptionMeta, createAgentModelGroupMeta, createAgentModelSourceMeta } from '../../common/agentModelSource.js';
 import { withCodexSessionModel } from '../../common/meta/codexSessionModel.js';
 import { AgentSystemNotificationKind, AgentSystemNotificationSeverity, toAgentSystemNotificationMeta } from '../../common/meta/agentSystemNotificationMeta.js';
 import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
+import { AgentAccounts } from '../shared/agentAccounts.js';
+import { findCodexExtensionExecutable } from '../shared/extensionExecutable.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { CODEX_ACCOUNT_META_KEY, CODEX_ACCOUNT_REFRESH_REQUEST_KEY, CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY, CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY, type ICodexAccountInfo } from '../../common/codexAccount.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel, resolveDefaultReasoningEffort } from '../../common/reasoningEffort.js';
@@ -1117,6 +1119,9 @@ class CodexActiveClientHandle implements IActiveClient {
 	}
 }
 
+/** Edits by shell commands can't be reviewed, as the host doesn't know which files they change. */
+const FILE_EDIT_INSTRUCTIONS = 'The user reviews your file changes as inline diffs in the editor, and can undo them. Only changes made with apply_patch are shown there, so use apply_patch to create, change or delete files, rather than shell commands or scripts that write files.';
+
 /**
  * Map a resolved approval decision to the {@link FileChangeApprovalDecision}
  * subset. The host's boolean response only yields `accept`/`decline`; the
@@ -1448,6 +1453,21 @@ export class CodexAgent extends Disposable implements IAgent {
 			this._startModelRefreshWhenSdkIsLocal();
 			this._queueProviderConfigurationWrite();
 		}));
+		this._accounts = this._register(new AgentAccounts({
+			agent: this.id,
+			environmentVariable: AgentHostCodexAgentCodexHomeEnvVar,
+			defaultDirectory: process.env[AgentHostCodexAgentCodexHomeEnvVar] || join(os.homedir(), '.codex'),
+			shared: ['sessions', 'archived_sessions', 'session_index.jsonl', 'config.toml', 'AGENTS.md', 'hooks.json', 'skills', 'plugins', 'memories', 'rules', 'prompts'],
+			signInArguments: ['login'],
+			signOutArguments: ['logout'],
+			findExecutable: findCodexExtensionExecutable,
+			checkCanChange: () => {
+				if ([...this._sessions.values()].some(session => session.currentTurnId !== undefined)) {
+					throw new Error(localize('codex.accountBusy', "Wait until Codex has finished, then change the account."));
+				}
+			},
+			didChange: () => this._useChangedAccount(),
+		}, this._configurationService, this._logService));
 		this._sdkSetupChannel = this._register(new AgentSdkSetupChannel({
 			id: this.id,
 			sdkPackage: CodexSdkPackage,
@@ -1473,9 +1493,27 @@ export class CodexAgent extends Disposable implements IAgent {
 	 */
 	private readonly _sdkSetupChannel: AgentSdkSetupChannel;
 
+	private readonly _accounts: AgentAccounts;
+
+	private async _useChangedAccount(): Promise<void> {
+		this._disposeTransientAccountConnection();
+		const connection = this._connection;
+		if (connection.kind === 'ready') {
+			// The chats resume in the app-server that the next turn starts.
+			this._handleConnectionLost(connection, this._connectionGeneration);
+		} else {
+			this._disposeConnection();
+		}
+		this._codexModels = [];
+		await this.refreshModels();
+	}
+
 	private _setOpenAIAccountState(state: ICodexAccountState, _publish = true): void {
 		const previousState = this._openAIAccountState;
 		this._openAIAccountState = state;
+		if (state.status === 'signedIn') {
+			this._accounts.describe(this._accounts.directory, state.email, state.planType);
+		}
 		const sameChatGPTAccount = previousState.status === 'signedIn'
 			&& previousState.authType === 'chatgpt'
 			&& state.status === 'signedIn'
@@ -1624,16 +1662,8 @@ export class CodexAgent extends Disposable implements IAgent {
 	}
 
 	getProtectedResources(): ProtectedResourceMetadata[] {
-		// Always listed, always optional — matching Claude. Listing it is what lets
-		// the host forward a token to an already-signed-in user (matching ignores
-		// `required`); the unconditional `required: false` is what stops
-		// `resolveSignedOutWindowGate` walling off the whole Agents window before
-		// the user reaches a surface that could explain itself.
-		const copilotResource = this._gitHubEndpointService.getCopilotResource();
-		return [
-			{ ...copilotResource, required: false },
-			this._gitHubEndpointService.getRepoResource(),
-		];
+		// Codex runs on the user's own OpenAI account, so it never asks for a Copilot token.
+		return [this._gitHubEndpointService.getRepoResource()];
 	}
 
 	async authenticate(resource: string, token: string): Promise<boolean> {
@@ -1854,7 +1884,7 @@ export class CodexAgent extends Disposable implements IAgent {
 	}
 
 	private _ensureModelProviderAuthenticated(model: ModelSelection | undefined): void {
-		const modelProvider = model ? parseCodexModelSelection(model).modelProvider : CODEX_COPILOT_MODEL_PROVIDER;
+		const modelProvider = model ? parseCodexModelSelection(model).modelProvider : CODEX_OPENAI_MODEL_PROVIDER;
 		if (modelProvider !== CODEX_COPILOT_MODEL_PROVIDER) {
 			return;
 		}
@@ -2191,6 +2221,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		const customization = await codexCustomizationConfig(workspaceAgents.agents, plugins, session.agent, this._fileService);
 		const developerInstructions = [
 			customization.developerInstructions,
+			FILE_EDIT_INSTRUCTIONS,
 			session.managedWorkingDirectory ? AGENT_HOST_WORKSPACELESS_INSTRUCTIONS : '',
 		].filter(instruction => instruction.length > 0).join('\n\n');
 		const config: Record<string, JsonValue> = skillReadRoots.length ? codexPermissionProfileReadRoots(skillReadRoots) : {};
@@ -2502,6 +2533,7 @@ export class CodexAgent extends Disposable implements IAgent {
 						_meta: {
 							...createAgentModelSourceMeta(usesChatGPTSubscription ? CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID : undefined),
 							...createAgentModelGroupMeta(pickerProvider),
+							...createAgentModelDescriptionMeta(model.description),
 						},
 					};
 				});
@@ -2691,7 +2723,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		if (!triple) {
 			throw new Error(`Codex: no binary triple known for sdkTarget '${codexTarget}'`);
 		}
-		const binaryPath = await resolveCodexBinaryPath(root, codexTarget, triple);
+		const binaryPath = await findCodexExtensionExecutable() ?? await resolveCodexBinaryPath(root, codexTarget, triple);
 		try {
 			await fs.promises.access(binaryPath, fs.constants.X_OK);
 		} catch (err) {
@@ -2724,7 +2756,7 @@ export class CodexAgent extends Disposable implements IAgent {
 			env.TMPDIR = sandboxTempDirectory;
 			env.TMP = sandboxTempDirectory;
 			env.TEMP = sandboxTempDirectory;
-			const userCodexHome = process.env[AgentHostCodexAgentCodexHomeEnvVar];
+			const userCodexHome = this._accounts.directory ?? process.env[AgentHostCodexAgentCodexHomeEnvVar];
 			if (userCodexHome) {
 				env.CODEX_HOME = userCodexHome;
 			}

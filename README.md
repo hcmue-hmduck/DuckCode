@@ -1,76 +1,51 @@
-# Visual Studio Code - Open Source ("Code - OSS")
-[![Feature Requests](https://img.shields.io/github/issues/microsoft/vscode/feature-request.svg)](https://github.com/microsoft/vscode/issues?q=is%3Aopen+is%3Aissue+label%3Afeature-request+sort%3Areactions-%2B1-desc)
-[![Bugs](https://img.shields.io/github/issues/microsoft/vscode/bug.svg)](https://github.com/microsoft/vscode/issues?utf8=✓&q=is%3Aissue+is%3Aopen+label%3Abug)
+# DuckCode
 
-## The Repository
+DuckCode là bản tùy biến cá nhân của [Visual Studio Code – Open Source](https://github.com/microsoft/vscode) (dựa trên phiên bản 1.150), dùng **Claude, Codex và Antigravity** trong cùng một khung chat. Agent sửa file nào thì thay đổi hiện xanh/đỏ ngay trong editor để bạn chọn **Keep** hoặc **Undo**.
 
-This repository ("`Code - OSS`") is where we (Microsoft) develop the [Visual Studio Code](https://code.visualstudio.com) product together with the community. Not only do we work on code and issues here, but we also publish our [roadmap](https://github.com/microsoft/vscode/wiki/Roadmap), [monthly iteration plans](https://github.com/microsoft/vscode/wiki/Iteration-Plans), and our [endgame plans](https://github.com/microsoft/vscode/wiki/Running-the-Endgame). This source code is available to everyone under the standard [MIT license](https://github.com/microsoft/vscode/blob/main/LICENSE.txt).
+> Dự án đang phát triển, hiện chạy từ source và mới được thử trên macOS (Apple Silicon). DuckCode không phải sản phẩm của Microsoft, Anthropic, OpenAI hay Google.
 
-## Visual Studio Code
+## Tính năng
 
-<p align="center">
-  <img alt="VS Code in action" src="https://github.com/user-attachments/assets/56af271c-949d-454c-a3ea-16188c063414">
-</p>
+- **Ba agent, ba tab:** mỗi agent có chat, model và tài khoản riêng.
+- **Inline diff:** xem thay đổi ngay trong file, Keep/Undo từng chỗ hoặc tất cả.
+- **Restore:** rê chuột vào một prompt đã gửi và bấm ↶ để đưa file về trước prompt đó. Diff của prompt liền trước hiện lại, kể cả khi đã Keep. Đổi ý thì bấm **Redo**.
+- **Hàng chờ:** gửi tiếp khi agent đang chạy, các prompt sẽ lần lượt được xử lý. `Alt+Enter` để chen ngang.
+- **Gọn hơn:** bỏ Copilot Chat, khảo sát, voice, trang chào mừng và các theme ít dùng; có sẵn Tokyo Night và Material Icon Theme. Extension được cài từ [Open VSX](https://open-vsx.org).
+- **Nhẹ hơn khi dùng agent:** tiến trình Claude tự tắt sau 10 phút không dùng, đọc lịch sử Codex tốn ít RAM hơn nhiều.
 
-[Visual Studio Code](https://code.visualstudio.com) is a distribution of the `Code - OSS` repository with Microsoft-specific customizations released under a traditional [Microsoft product license](https://code.visualstudio.com/License/).
+## Cần có
 
-[Visual Studio Code](https://code.visualstudio.com) combines the simplicity of a code editor with what developers need for their core edit-build-debug cycle. It provides comprehensive code editing, navigation, and understanding support along with lightweight debugging, a rich extensibility model, and lightweight integration with existing tools.
+- Node.js đúng phiên bản trong [.nvmrc](.nvmrc), [pnpm](https://pnpm.io) và [các công cụ để build VS Code](https://github.com/microsoft/vscode/wiki/How-to-Contribute#prerequisites).
+- Tài khoản của agent bạn muốn dùng:
 
-Visual Studio Code is updated monthly with new features and bug fixes. You can download it for Windows, macOS, and Linux on the [Visual Studio Code website](https://code.visualstudio.com/Download). To get the latest releases every day, install the [Insiders build](https://code.visualstudio.com/insiders).
+| Agent | Cần cài |
+|---|---|
+| Claude | Không bắt buộc. Nếu máy có extension Claude Code, DuckCode dùng bản đi kèm extension đó |
+| Codex | Không bắt buộc. Nếu máy có extension Codex, DuckCode dùng bản đi kèm extension đó |
+| Antigravity | CLI `agy`; nếu không tìm thấy thì tab Antigravity không hiện |
 
-## Contributing
+## Chạy
 
-There are many ways in which you can participate in this project, for example:
+```bash
+git clone --depth 1 https://github.com/hcmue-hmduck/DuckCode.git
+cd DuckCode
+pnpm install
+pnpm run build-fast
+./scripts/code.sh
+```
 
-* [Submit bugs and feature requests](https://github.com/microsoft/vscode/issues), and help us verify them as they are checked in
-* Review [source code changes](https://github.com/microsoft/vscode/pulls)
-* Review the [documentation](https://github.com/microsoft/vscode-docs) and make pull requests for anything from typos to new content.
+Mở kèm một thư mục: `./scripts/code.sh /đường/dẫn/dự-án`.
 
-If you are interested in fixing issues and contributing directly to the codebase, please see the document [How to Contribute](https://github.com/microsoft/vscode/wiki/How-to-Contribute), which covers the following:
+## Hạn chế đã biết
 
-* [How to build and run from source](https://github.com/microsoft/vscode/wiki/How-to-Contribute)
-* [The development workflow, including debugging and running tests](https://github.com/microsoft/vscode/wiki/How-to-Contribute#debugging)
-* [Coding guidelines](https://github.com/microsoft/vscode/wiki/Coding-Guidelines)
-* [Submitting pull requests](https://github.com/microsoft/vscode/wiki/How-to-Contribute#pull-requests)
-* [Finding an issue to work on](https://github.com/microsoft/vscode/wiki/How-to-Contribute#where-to-contribute)
-* [Contributing to translations](https://aka.ms/vscodeloc)
+- Chưa có bản đóng gói, nên mở chậm và tốn RAM hơn VS Code tải về.
+- Khung chat còn tốn CPU khi agent đang trả lời.
+- Restore chưa hiện lại diff của file bị đổi tên.
 
-## Feedback
+Việc sắp làm nằm trong [PLAN.md](PLAN.md).
 
-* Ask a question on [Stack Overflow](https://stackoverflow.com/questions/tagged/vscode)
-* [Request a new feature](CONTRIBUTING.md)
-* Upvote [popular feature requests](https://github.com/microsoft/vscode/issues?q=is%3Aopen+is%3Aissue+label%3Afeature-request+sort%3Areactions-%2B1-desc)
-* [File an issue](https://github.com/microsoft/vscode/issues)
-* Connect with the extension author community on [GitHub Discussions](https://github.com/microsoft/vscode-discussions/discussions) or [Slack](https://aka.ms/vscode-dev-community)
-* Follow [@code](https://x.com/code) and let us know what you think!
+## Giấy phép
 
-See our [wiki](https://github.com/microsoft/vscode/wiki/Feedback-Channels) for a description of each of these channels and information on some other available community-driven channels.
+Phát hành theo giấy phép [MIT](LICENSE.txt), như Code - OSS. Copyright (c) Microsoft Corporation.
 
-## Related Projects
-
-Many of the core components and extensions to VS Code live in their own repositories on GitHub. For example, the [node debug adapter](https://github.com/microsoft/vscode-node-debug) and the [mono debug adapter](https://github.com/microsoft/vscode-mono-debug) repositories are separate from each other. For a complete list, please visit the [Related Projects](https://github.com/microsoft/vscode/wiki/Related-Projects) page on our [wiki](https://github.com/microsoft/vscode/wiki).
-
-## Bundled Extensions
-
-VS Code includes a set of built-in extensions located in the [extensions](extensions) folder, including grammars and snippets for many languages. Extensions that provide rich language support (inline suggestions, Go to Definition) for a language have the suffix `language-features`. For example, the `json` extension provides coloring for `JSON` and the `json-language-features` extension provides rich language support for `JSON`.
-
-## Development Container
-
-This repository includes a Visual Studio Code Dev Containers / GitHub Codespaces development container.
-
-* For [Dev Containers](https://aka.ms/vscode-remote/download/containers), use the **Dev Containers: Clone Repository in Container Volume...** command, which creates a Docker volume for better disk I/O on macOS and Windows.
-  * If you already have VS Code and Docker installed, you can also click [here](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/microsoft/vscode) to get started. This will cause VS Code to automatically install the Dev Containers extension if needed, clone the source code into a container volume, and spin up a dev container for use.
-
-* For Codespaces, install the [GitHub Codespaces](https://marketplace.visualstudio.com/items?itemName=GitHub.codespaces) extension in VS Code, and use the **Codespaces: Create New Codespace** command.
-
-Docker / the Codespace should have at least **4 cores and 6 GB of RAM (8 GB recommended)** to run a full build. See the [development container README](.devcontainer/README.md) for more information.
-
-## Code of Conduct
-
-This project has adopted the [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/). For more information, see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/) or contact [opencode@microsoft.com](mailto:opencode@microsoft.com) with any additional questions or comments.
-
-## License
-
-Copyright (c) Microsoft Corporation. All rights reserved.
-
-Licensed under the [MIT](LICENSE.txt) license.
+Material Icon Theme ([giấy phép](extensions/theme-material-icons/LICENSE.txt)) và Tokyo Night ([giấy phép](extensions/theme-defaults/themes/tokyo-night-altsynt.LICENSE.txt)) thuộc về tác giả của chúng. Các thành phần khác: [ThirdPartyNotices.txt](ThirdPartyNotices.txt).

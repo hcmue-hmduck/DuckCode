@@ -41,10 +41,9 @@ export const chatCustomizationsConfigurationProperties: Record<string, IConfigur
 	[ChatConfiguration.ChatCustomizationsShowInChatInput]: {
 		type: 'boolean',
 		description: localize('chat.customizations.showInChatInput', "Controls whether the Customizations button is shown in the chat input. When disabled, editor windows show it in the Chat toolbar instead. The Agents window always provides a separate Customizations entry in the Sessions view."),
-		default: true,
+		default: false,
 		scope: ConfigurationScope.APPLICATION,
 		tags: ['experimental'],
-		experiment: { mode: 'startup' },
 	},
 };
 

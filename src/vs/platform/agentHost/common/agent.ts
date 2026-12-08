@@ -839,6 +839,9 @@ export const CLAUDE_AGENT_PROVIDER_ID = 'claude' as const;
 /** Well-known agent provider id for the Codex agent-host backend. */
 export const CODEX_AGENT_PROVIDER_ID = 'codex' as const;
 
+/** Well-known agent provider id for the Google Antigravity agent-host backend. */
+export const ANTIGRAVITY_AGENT_PROVIDER_ID = 'antigravity' as const;
+
 /** Well-known agent provider id for the Copilot CLI agent-host backend. */
 export const COPILOT_CLI_AGENT_PROVIDER_ID = 'copilotcli' as const;
 

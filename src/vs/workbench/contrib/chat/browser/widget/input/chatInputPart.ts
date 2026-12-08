@@ -2071,6 +2071,12 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		if (conversationChanged) {
 			this._modelConfigStore.clear();
 		}
+		// Each agent has a chat of its own, whose draft another agent's does not take over.
+		const agentChanged = conversationChanged && this._currentSessionType !== getChatSessionType(forSessionResource);
+		const getPersistedEmptyInputState = (): IChatModelInputState | undefined => {
+			const state = this._getPersistedEmptyInputState(conversationChanged);
+			return state && agentChanged ? { ...state, inputText: '', attachments: [], selections: [] } : state;
+		};
 
 		this._currentSessionType = getChatSessionType(forSessionResource);
 		// The incoming chat model lands with the view model change; drop the outgoing one now so
@@ -2095,7 +2101,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		this._restorePerTypeModel = shouldRestorePerTypeModelOnSessionSwitch(this._chatSessionIsEmpty, ownsPool, hadIncomingModel);
 
 		if (this._chatSessionIsEmpty) {
-			const persistedState = model.state.get() ? undefined : this._getPersistedEmptyInputState(conversationChanged);
+			const persistedState = model.state.get() ? undefined : getPersistedEmptyInputState();
 			if (persistedState) {
 				model.setState(persistedState);
 				this._syncFromModel(persistedState, forSessionResource);
@@ -2129,7 +2135,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			let state = model.state.read(reader);
 			let message = `syncing from model for ${forSessionResource.toString()} in ${this._currentSessionKey}`;
 			if (!state && this._chatSessionIsEmpty) {
-				state = this._getPersistedEmptyInputState(conversationChanged);
+				state = getPersistedEmptyInputState();
 				message = `syncing from empty input state for ${forSessionResource.toString()}`;
 				if (state) {
 					const resolved = this.resolveDraftModel(state.selectedModel, this._currentSessionType, false);
@@ -2519,7 +2525,10 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			return [];
 		}
 
-		allModels.sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
+		// An agent host lists its models in the order its agent recommends.
+		if (!sessionType || !isAgentHostTarget(sessionType)) {
+			allModels.sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
+		}
 
 		const sessionFiltered = filterModelsForSession(allModels, sessionType, this.currentModeKind, this.location);
 		const visible = sessionFiltered.filter(m => !isModelHiddenInPicker(m, id => this.languageModelsService.isModelHidden(id)));

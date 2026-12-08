@@ -53,7 +53,7 @@ import './workbenchSizeService.js';
 
 const defaultThemeExtensionId = 'vscode-theme-defaults';
 
-const DEFAULT_FILE_ICON_THEME_ID = 'vscode.vscode-theme-seti-vs-seti';
+const DEFAULT_FILE_ICON_THEME_ID = 'vscode.theme-material-icons-material-icon-theme';
 const fileIconsEnabledClass = 'file-icons-enabled';
 
 const colorThemeRulesClassName = 'contributedColorTheme';
@@ -271,7 +271,7 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 				return;
 			}
 			previousSettingsId = migrateThemeSettingsId(previousSettingsId);
-			if (!['Dark Modern', 'Light Modern'].includes(previousSettingsId)) {
+			if (previousSettingsId === this.settings.colorTheme || !['Dark Modern', 'Light Modern'].includes(previousSettingsId)) {
 				return;
 			}
 			if (![ThemeSettingDefaults.COLOR_THEME_DARK, ThemeSettingDefaults.COLOR_THEME_LIGHT].includes(this.settings.colorTheme)) {

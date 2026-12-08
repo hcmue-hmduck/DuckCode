@@ -12,6 +12,7 @@ import { localize } from '../../../../nls.js';
 import { createDecorator } from '../../../instantiation/common/instantiation.js';
 import { ILogService } from '../../../log/common/log.js';
 import { IAgentSdkDownloader, IAgentSdkPackage } from '../agentSdkDownloader.js';
+import { findClaudeExtensionExecutable } from '../shared/extensionExecutable.js';
 import { AgentHostClaudeSdkRootEnvVar } from '../../common/agentService.js';
 
 /**
@@ -204,12 +205,22 @@ export class ClaudeAgentSdkService implements IClaudeAgentSdkService {
 
 	async startup(params: { options: Options; initializeTimeoutMs?: number }): Promise<WarmQuery> {
 		const sdk = await this._getSdk();
-		return sdk.startup(params);
+		return sdk.startup({ ...params, options: await this._withExecutable(params.options) });
 	}
 
 	async query(params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }): Promise<Query> {
 		const sdk = await this._getSdk();
-		return sdk.query(params);
+		return sdk.query({ ...params, options: await this._withExecutable(params.options) });
+	}
+
+	/** Runs the Claude of the user's Claude Code extension, which is kept up to date, rather than the one of the SDK. */
+	private async _withExecutable(options: Options | undefined): Promise<Options> {
+		if (options?.pathToClaudeCodeExecutable || process.env[AgentHostClaudeSdkRootEnvVar]) {
+			return options ?? {};
+		}
+		const executable = await findClaudeExtensionExecutable();
+		this._logService.trace(`[Claude] Running ${executable ?? 'the executable of the SDK'}`);
+		return executable ? { ...options, pathToClaudeCodeExecutable: executable } : options ?? {};
 	}
 
 	async getSessionMessages(sessionId: string, options?: GetSessionMessagesOptions): Promise<readonly SessionMessage[]> {

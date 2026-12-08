@@ -3,11 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { StringDecoder } from 'string_decoder';
 import { listenStream } from '../../../../base/common/stream.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileService } from '../../../files/common/files.js';
-import { getCodexRolloutThreadCoordinationCall, type ICodexThreadCoordinationCall } from './codexThreadCoordination.js';
+import { getCodexRolloutThreadCoordinationCall, isCodexRolloutThreadCoordinationInput, type ICodexThreadCoordinationCall } from './codexThreadCoordination.js';
 
 export interface ICodexRolloutModel {
 	readonly modelProvider: string;
@@ -47,23 +46,21 @@ interface ICodexRolloutRecord {
 	};
 }
 
+/** Codex writes a record's types first, well within this many bytes of its line. */
+const RECORD_HEAD_LENGTH = 512;
+
 /** Reads the model provenance needed to restore a persisted Codex Desktop thread. */
 export async function readCodexRolloutMetadata(fileService: IFileService, path: string): Promise<ICodexRolloutMetadata> {
 	const stream = (await fileService.readFileStream(URI.file(path))).value;
 	return new Promise<ICodexRolloutMetadata>((resolve, reject) => {
-		const decoder = new StringDecoder('utf8');
 		const modelsByTurnId = new Map<string, ICodexRolloutModel>();
 		const threadCoordinationByTurnId = new Map<string, ICodexThreadCoordinationCall[]>();
 		const pendingThreadCoordination = new Map<string, { readonly turnId: string; readonly input: string }>();
-		let remainder = '';
 		let isDesktop = false;
 		let originModelProvider: string | undefined;
 		let currentModel: ICodexRolloutModel | undefined;
 
 		const acceptLine = (line: string) => {
-			if (!line.includes('"session_meta"') && !line.includes('"turn_context"') && !line.includes('"thread_settings_applied"') && !line.includes('"task_started"') && !line.includes('custom_tool_call')) {
-				return;
-			}
 			let record: ICodexRolloutRecord;
 			try {
 				record = JSON.parse(line);
@@ -77,7 +74,7 @@ export async function readCodexRolloutMetadata(fileService: IFileService, path: 
 			if (record.type === 'response_item') {
 				if (payload.type === 'custom_tool_call' && payload.call_id && payload.input) {
 					const turnId = payload.internal_chat_message_metadata_passthrough?.turn_id;
-					if (turnId) {
+					if (turnId && isCodexRolloutThreadCoordinationInput(payload.input)) {
 						pendingThreadCoordination.set(payload.call_id, { turnId, input: payload.input });
 					}
 				} else if (payload.type === 'custom_tool_call_output' && payload.call_id) {
@@ -128,24 +125,50 @@ export async function readCodexRolloutMetadata(fileService: IFileService, path: 
 			}
 		};
 
-		const acceptText = (text: string, flush: boolean) => {
-			remainder += text;
-			let newline: number;
-			while ((newline = remainder.indexOf('\n')) >= 0) {
-				acceptLine(remainder.slice(0, newline));
-				remainder = remainder.slice(newline + 1);
+		const isRelevant = (head: string) => {
+			if (head.includes('"custom_tool_call_output"')) {
+				return pendingThreadCoordination.size > 0;
 			}
-			if (flush && remainder) {
-				acceptLine(remainder);
-				remainder = '';
+			return head.includes('"session_meta"') || head.includes('"turn_context"') || head.includes('"thread_settings_applied"') || head.includes('"task_started"') || head.includes('"custom_tool_call"');
+		};
+
+		// Rollouts reach hundreds of megabytes, mostly in lines that don't matter here: those are neither kept nor decoded.
+		let parts: Uint8Array[] = [];
+		let length = 0;
+		let relevant: boolean | undefined;
+		const acceptBytes = (bytes: Uint8Array, isLineEnd: boolean) => {
+			if (relevant !== false && bytes.byteLength > 0) {
+				parts.push(bytes);
+				length += bytes.byteLength;
+			}
+			if (relevant === undefined && (isLineEnd || length >= RECORD_HEAD_LENGTH)) {
+				relevant = isRelevant(Buffer.concat(parts, Math.min(length, RECORD_HEAD_LENGTH)).toString());
+			}
+			if (relevant && isLineEnd) {
+				acceptLine(Buffer.concat(parts, length).toString());
+			}
+			if (isLineEnd || relevant === false) {
+				parts = [];
+				length = 0;
+			}
+			if (isLineEnd) {
+				relevant = undefined;
 			}
 		};
 
 		listenStream(stream, {
-			onData: data => acceptText(decoder.write(data.buffer), false),
+			onData: data => {
+				const bytes = data.buffer;
+				let start = 0;
+				for (let newline = bytes.indexOf(10); newline >= 0; newline = bytes.indexOf(10, start)) {
+					acceptBytes(bytes.subarray(start, newline), true);
+					start = newline + 1;
+				}
+				acceptBytes(bytes.subarray(start), false);
+			},
 			onError: reject,
 			onEnd: () => {
-				acceptText(decoder.end(), true);
+				acceptBytes(new Uint8Array(), true);
 				resolve({
 					isDesktop,
 					originModelProvider,

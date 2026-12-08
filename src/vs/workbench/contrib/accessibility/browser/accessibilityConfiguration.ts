@@ -1021,7 +1021,7 @@ const configuration: IConfigurationNode = {
 		},
 		'accessibility.openChatEditedFiles': {
 			'type': 'boolean',
-			'default': false,
+			'default': true,
 			'markdownDescription': localize('accessibility.openChatEditedFiles', "Controls whether files should be opened when the chat agent has applied edits to them.")
 		},
 		'accessibility.verboseChatProgressUpdates': {

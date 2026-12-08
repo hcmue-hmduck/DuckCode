@@ -20,6 +20,9 @@ export const AGENT_HOST_SYNC_CHANGESET_OPERATION_ID = 'sync';
 export const AGENT_HOST_DISCARD_CHANGES_OPERATION_ID = 'discard-changes';
 export const AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID = 'accept-changes';
 
+/** The operation that makes a Working Set show the changes of the turn its files were restored to, see `ICheckpointMeta`. */
+export const AGENT_HOST_RESTORE_CHANGES_OPERATION_ID = 'restore-changes';
+
 /**
  * Changeset operations advertised for a branch that already has a pull
  * request. Declared here rather than next to their handler so the client can

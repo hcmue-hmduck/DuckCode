@@ -36,6 +36,7 @@ export enum AgentSessionProviders {
 	AgentHostCopilot = SessionType.AgentHostCopilot,
 	AgentHostClaude = SessionType.AgentHostClaude,
 	AgentHostCodex = SessionType.AgentHostCodex,
+	AgentHostAntigravity = SessionType.AgentHostAntigravity,
 }
 
 /**
@@ -61,6 +62,7 @@ export function getAgentSessionProvider(sessionResource: URI | string): AgentSes
 		case AgentSessionProviders.AgentHostCopilot:
 		case AgentSessionProviders.AgentHostClaude:
 		case AgentSessionProviders.AgentHostCodex:
+		case AgentSessionProviders.AgentHostAntigravity:
 			return type;
 		default:
 			return undefined;
@@ -80,6 +82,8 @@ export function getAgentSessionProviderName(provider: AgentSessionTarget): strin
 		case AgentSessionProviders.Codex:
 		case AgentSessionProviders.AgentHostCodex:
 			return 'Codex';
+		case AgentSessionProviders.AgentHostAntigravity:
+			return 'Antigravity';
 		case AgentSessionProviders.Growth:
 			return 'Growth';
 		case AgentSessionProviders.AgentHostCopilot:
@@ -103,6 +107,8 @@ export function getAgentSessionProviderIcon(provider: AgentSessionTarget): Theme
 		case AgentSessionProviders.Codex:
 		case AgentSessionProviders.AgentHostCodex:
 			return Codicon.openai;
+		case AgentSessionProviders.AgentHostAntigravity:
+			return Codicon.googleGemini;
 		case AgentSessionProviders.AgentHostClaude:
 			return Codicon.claude;
 		case AgentSessionProviders.Growth:
@@ -124,6 +130,7 @@ export function isFirstPartyAgentSessionProvider(provider: AgentSessionTarget): 
 		case AgentSessionProviders.AgentHostClaude:
 		case AgentSessionProviders.Codex:
 		case AgentSessionProviders.AgentHostCodex:
+		case AgentSessionProviders.AgentHostAntigravity:
 		case AgentSessionProviders.Growth:
 			return false;
 		default:
@@ -199,6 +206,8 @@ export function getAgentSessionProviderDescription(provider: AgentSessionTarget)
 			return localize('chat.session.providerDescription.codex', "Open a new Codex session using the Codex extension from OpenAI. Codex sessions can be managed from the chat sessions view.");
 		case AgentSessionProviders.AgentHostCodex:
 			return localize('chat.session.providerDescription.agentHostCodex', "Work with OpenAI's Codex agent using your ChatGPT or GitHub Copilot subscription.");
+		case AgentSessionProviders.AgentHostAntigravity:
+			return localize('chat.session.providerDescription.agentHostAntigravity', "Work with Google's Antigravity agent using your Antigravity account.");
 		case AgentSessionProviders.Growth:
 			return localize('chat.session.providerDescription.growth', "Learn about Copilot features.");
 		case AgentSessionProviders.AgentHostCopilot:

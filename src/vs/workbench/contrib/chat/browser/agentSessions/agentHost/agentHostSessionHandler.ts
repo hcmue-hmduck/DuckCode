@@ -43,7 +43,7 @@ import { isLocation, type Location } from '../../../../../../editor/common/langu
 import type { ITextModel } from '../../../../../../editor/common/model.js';
 import { IModelService } from '../../../../../../editor/common/services/model.js';
 import { localize } from '../../../../../../nls.js';
-import { AgentHostMcpToolRoutingEnabledSettingId, AgentProvider, AgentSession, CODEX_AGENT_PROVIDER_ID, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
+import { AgentHostMcpToolRoutingEnabledSettingId, AgentProvider, AgentSession, ANTIGRAVITY_AGENT_PROVIDER_ID, CLAUDE_AGENT_PROVIDER_ID, CODEX_AGENT_PROVIDER_ID, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import { AgentHostCanvasCollection, getAgentHostCanvasDefinitionsChangedEvent } from '../../../../canvases/common/agentHostCanvas.js';
 import { ICanvasContext, isCanvasOwner } from '../../../../canvases/common/canvas.js';
 import { CanvasReference } from '../../../../../../platform/agentHost/common/state/protocol/channels-canvas/state.js';
@@ -1716,7 +1716,8 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 						chatSessionResource,
 						config.connection,
 						config.connectionAuthority,
-						config.provider === CODEX_AGENT_PROVIDER_ID ? {
+						// The host knows the edits of a turn better than its tool calls, which can lack edits, or that a file was created.
+						config.provider === CODEX_AGENT_PROVIDER_ID || config.provider === CLAUDE_AGENT_PROVIDER_ID || config.provider === ANTIGRAVITY_AGENT_PROVIDER_ID ? {
 							getChanges: requestId => this._chatResponseFileChangesService.getChangesForRequest(chatSessionResource, requestId),
 							resolve: requestId => this._resolveTurnFileEdits(chatSessionResource, requestId),
 						} : undefined,

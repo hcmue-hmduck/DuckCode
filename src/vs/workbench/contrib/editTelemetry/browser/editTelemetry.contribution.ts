@@ -8,11 +8,10 @@ import { EditTelemetryContribution } from './editTelemetryContribution.js';
 import { EDIT_TELEMETRY_SETTING_ID } from './settingIds.js';
 import { Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { localize } from '../../../../nls.js';
-import { EDIT_TELEMETRY_DETAILS_SETTING_ID, EDIT_TELEMETRY_SHOW_DECORATIONS, EDIT_TELEMETRY_SHOW_STATUS_BAR } from './settings.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IAiEditTelemetryService } from './telemetry/aiEditTelemetry/aiEditTelemetryService.js';
-import { AiEditTelemetryServiceImpl } from './telemetry/aiEditTelemetry/aiEditTelemetryServiceImpl.js';
+import { NullAiEditTelemetryService } from './telemetry/aiEditTelemetry/nullAiEditTelemetryService.js';
 import { IRandomService, RandomService } from './randomService.js';
 import { AgentHostEditTelemetryEnabledConfigKey } from '../../../../platform/agentHost/common/agentHostSchema.js';
 
@@ -28,36 +27,13 @@ configurationRegistry.registerConfiguration({
 		[EDIT_TELEMETRY_SETTING_ID]: {
 			markdownDescription: localize('telemetry.editStats.enabled', "Controls whether to enable telemetry for edit statistics (only sends statistics if general telemetry is enabled)."),
 			type: 'boolean',
-			default: true,
+			default: false,
+			included: false,
 			tags: ['experimental'],
-			experiment: {
-				mode: 'auto'
-			},
 			agentHost: { key: AgentHostEditTelemetryEnabledConfigKey },
-		},
-		[EDIT_TELEMETRY_DETAILS_SETTING_ID]: {
-			markdownDescription: localize('telemetry.editStats.detailed.enabled', "Controls whether to enable telemetry for detailed edit statistics (only sends statistics if general telemetry is enabled)."),
-			type: 'boolean',
-			default: false,
-			tags: ['experimental'],
-			experiment: {
-				mode: 'auto'
-			}
-		},
-		[EDIT_TELEMETRY_SHOW_STATUS_BAR]: {
-			markdownDescription: localize('telemetry.editStats.showStatusBar', "Controls whether to show the status bar for edit telemetry."),
-			type: 'boolean',
-			default: false,
-			tags: ['experimental'],
-		},
-		[EDIT_TELEMETRY_SHOW_DECORATIONS]: {
-			markdownDescription: localize('telemetry.editStats.showDecorations', "Controls whether to show decorations for edit telemetry."),
-			type: 'boolean',
-			default: false,
-			tags: ['experimental'],
 		},
 	}
 });
 
-registerSingleton(IAiEditTelemetryService, AiEditTelemetryServiceImpl, InstantiationType.Delayed);
+registerSingleton(IAiEditTelemetryService, NullAiEditTelemetryService, InstantiationType.Delayed);
 registerSingleton(IRandomService, RandomService, InstantiationType.Delayed);

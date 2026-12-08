@@ -144,9 +144,6 @@ import './contrib/issue/electron-browser/issue.contribution.js';
 // Screenshot Tool
 import './contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 
-// Surveys
-import './contrib/surveys/browser/survey.contribution.js';
-
 // Process Explorer
 import './contrib/processExplorer/electron-browser/processExplorer.contribution.js';
 
@@ -167,9 +164,6 @@ import './contrib/userDataSync/electron-browser/userDataSync.contribution.js';
 
 // Tags
 import './contrib/tags/electron-browser/workspaceTagsService.js';
-import './contrib/tags/electron-browser/tags.contribution.js';
-// AI Tool Usage
-import './contrib/aiToolUsage/electron-browser/aiToolUsage.contribution.js';
 // Performance
 import './contrib/performance/electron-browser/performance.contribution.js';
 
@@ -214,14 +208,8 @@ import './contrib/encryption/electron-browser/encryption.contribution.js';
 // Modern UI
 import './contrib/modernUI/electron-browser/frostedGlass.contribution.js';
 
-// Emergency Alert
-import './contrib/emergencyAlert/electron-browser/emergencyAlert.contribution.js';
-
 // MCP
 import './contrib/mcp/electron-browser/mcp.contribution.js';
-
-// Policy Export
-import './contrib/policyExport/electron-browser/policyExport.contribution.js';
 
 // Keybindings Export
 import './contrib/keybindingsExport/electron-browser/keybindingsExport.contribution.js';

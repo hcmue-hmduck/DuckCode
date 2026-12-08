@@ -51,7 +51,7 @@ import { getModelPickerAccessibilityProvider, getModelPickerControlModels, NEW_M
 import { compareModelNames } from './modelPickerLineage.js';
 import { filterModelPickerControlModelsForEntitlement, filterModelPickerModelsForEntitlement, getFusionDiscountPercent, getFusionTierLabel, getHydraFusionTierLabel, getRoutingModelBadge, isAutoModel, isHydraFusionModel, isHydraFusionUpgradeOnly, isModelComparisonSupported, isModelRouter } from './modelPickerPresentation.js';
 import { modelRouterIcon } from './modelProviderIcons.js';
-import { buildModelPickerDestinations, buildModelPickerSections, getModelProviderLabel, hasPromotedModels, IModelPickerDestination, IModelPickerProviderPlaceholder, IModelPickerSections, IModelPickerUnavailableEntry, MODEL_PICKER_BUILT_IN_DESTINATION, MODEL_PICKER_ON_DEVICE_DESTINATION, MODEL_PICKER_ROUTERS_DESTINATION } from './modelPickerTabs.js';
+import { buildModelPickerDestinations, buildModelPickerSections, getModelProviderLabel, hasPromotedModels, IModelPickerDestination, isAgentModel, IModelPickerProviderPlaceholder, IModelPickerSections, IModelPickerUnavailableEntry, MODEL_PICKER_BUILT_IN_DESTINATION, MODEL_PICKER_ON_DEVICE_DESTINATION, MODEL_PICKER_ROUTERS_DESTINATION } from './modelPickerTabs.js';
 import { ModelPickerWelcome } from './modelPickerWelcome.js';
 import { IAgentModelPreferences, resolveAgentModelPreferences } from '../../../../common/promptSyntax/languageProviders/promptModelResolver.js';
 import { createMessageBanner } from './modelPickerHover.js';
@@ -62,8 +62,21 @@ import './modelPickerColors.js'; // Register the Copilot Fusion badge's theme co
 
 /** The collapsible section holding models that are neither pinned, recommended nor recent. */
 const OTHER_MODELS_SECTION = 'other';
-const PICKER_WIDTH = 320;
+const PICKER_WIDTH = 400;
 const COMPARISON_PICKER_WIDTH = 420;
+/** All that an agent tells about one of its models, for the row's second line. */
+function getAgentModelLine(model: ILanguageModelChatMetadataAndIdentifier): string | undefined {
+	const { tooltip, maxContextWindowTokens, capabilities, configurationSchema } = model.metadata;
+	const efforts = Object.values(configurationSchema?.properties ?? {}).find(property => property.group === MODEL_CONFIG_GROUP_EFFORT);
+	const labels = efforts?.enumItemLabels ?? efforts?.enum?.map(String);
+	return [
+		tooltip,
+		maxContextWindowTokens && localize('chat.modelPicker.agentModelContext', "{0} context", maxContextWindowTokens >= 1_000_000 ? `${Math.round(maxContextWindowTokens / 100_000) / 10}M` : `${Math.round(maxContextWindowTokens / 1000)}K`),
+		capabilities?.vision && localize('chat.modelPicker.agentModelImages', "Images"),
+		labels?.length && (labels.length > 1 ? localize('chat.modelPicker.agentModelEfforts', "Effort {0} to {1}", labels[0], labels[labels.length - 1]) : localize('chat.modelPicker.agentModelEffort', "Effort {0}", labels[0])),
+	].filter(Boolean).join(' \u00b7 ') || undefined;
+}
+
 const PRICING_EXPANDED_STORAGE_KEY = 'chat.modelPicker.pricingExpanded';
 const OTHER_MODELS_EXPANDED_STORAGE_KEY = 'chat.modelPicker.otherModelsExpanded';
 const MODEL_DETAILS_ACTION_ID = 'chat.modelPicker.details';
@@ -844,7 +857,7 @@ export class TabbedModelPicker extends Disposable {
 			// gets a tab of its own, which is already the whole of what it offers. An agent
 			// that requires models has already narrowed the list to the ones it allows,
 			// so none of them is folded away.
-			showSuggested: isBuiltIn && !context.agentModelPreferences?.required,
+			showSuggested: isBuiltIn && !context.agentModelPreferences?.required && !destination.models.some(isAgentModel),
 			// Only the built-in provider has a curated catalogue to compare against.
 			showUnavailable: isBuiltIn && context.unavailableContext.show,
 			alwaysShowUnavailableModelIds: isBuiltIn && isHydraFusionUpgradeOnly(this._entitlementService.entitlement)
@@ -922,8 +935,8 @@ export class TabbedModelPicker extends Disposable {
 				},
 			});
 		}
-		// Hidden while searching, when the filter takes the tab strip's place.
-		if (context.showManageModels && !this._searchVisible && !comparison?.state.get()) {
+		// Hidden while searching, when the filter takes the tab strip's place, and for an agent, which brings its own models.
+		if (context.showManageModels && !context.models.some(isAgentModel) && !this._searchVisible && !comparison?.state.get()) {
 			actions.push({
 				id: 'addProvider',
 				icon: Codicon.add,
@@ -1101,7 +1114,7 @@ export class TabbedModelPicker extends Disposable {
 		}
 
 		if (sections.other.length) {
-			const collapsible = hasPromotedModels(sections);
+			const collapsible = hasPromotedModels(sections) && !sections.other.every(isAgentModel);
 			const section = collapsible ? OTHER_MODELS_SECTION : undefined;
 			if (collapsible) {
 				const label = localize('chat.modelPicker.otherModels', "Other Models");
@@ -1416,7 +1429,8 @@ export class TabbedModelPicker extends Disposable {
 		// second line in its tab, and in the tooltip of a search result, which stays on one line.
 		const fileDescription = isModelRouter(model) ? model.metadata.tooltip : undefined;
 		const fileLine = getModelRouterWarning(model) ?? fileDescription;
-		const descriptionLine = providerLabel ? undefined : fileLine;
+		const agentModel = isAgentModel(model);
+		const descriptionLine = agentModel ? getAgentModelLine(model) : providerLabel ? undefined : fileLine;
 		return {
 			item: {
 				...action,
@@ -1427,7 +1441,7 @@ export class TabbedModelPicker extends Disposable {
 			},
 			kind: ActionListItemKind.Action,
 			label: rowLabel,
-			...(descriptionLine ? { detail: descriptionLine, heightInLines: 2 } : {}),
+			...(descriptionLine ? { detail: descriptionLine, heightInLines: agentModel && descriptionLine.length > 60 ? 2.6 : 2 } : {}),
 			description: modelBadge || routingBadge || fusionRecommendedBadge ? undefined : action.description,
 			badge: modelBadge?.text ?? routingBadge ?? fusionRecommendedBadge,
 			additionalBadges: [
@@ -1447,7 +1461,7 @@ export class TabbedModelPicker extends Disposable {
 			hideIcon: false,
 			section,
 			disabled: comparisonDisabled,
-			className: ['chat-model-picker-model', ...(!step && action.checked ? ['chat-model-picker-current'] : []), ...(step?.multiple && comparisonChecked ? ['chat-model-picker-comparison-checked'] : []), ...(badgeClassName ? [badgeClassName] : [])].join(' '),
+			className: ['chat-model-picker-model', ...(agentModel ? ['chat-model-picker-agent-model'] : []), ...(!step && action.checked ? ['chat-model-picker-current'] : []), ...(step?.multiple && comparisonChecked ? ['chat-model-picker-comparison-checked'] : []), ...(badgeClassName ? [badgeClassName] : [])].join(' '),
 			toolbarLabels: true,
 			// An on-device model's details page is its family's.
 			toolbarActions: !hasDetails
@@ -1458,7 +1472,7 @@ export class TabbedModelPicker extends Disposable {
 			toolbarDialogActionIds: [MODEL_DETAILS_ACTION_ID, LOCAL_MODEL_DETAILS_ACTION_ID],
 			tooltip: isAutoModel(model) && model.metadata.autoModelFusion
 				? [ILanguageModelChatMetadata.getFusionSummary(), defaultDescription].filter(Boolean).join('\n')
-				: [rowLabel, summary, defaultDescription, fileLine].filter(Boolean).join(' \u00b7 '),
+				: [rowLabel, summary, defaultDescription, agentModel ? descriptionLine : fileLine].filter(Boolean).join(' \u00b7 '),
 		};
 	}
 

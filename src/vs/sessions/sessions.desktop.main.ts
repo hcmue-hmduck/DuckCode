@@ -167,9 +167,6 @@ import '../workbench/contrib/issue/electron-browser/issue.contribution.js';
 // Screenshot Tool
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 
-// Surveys
-import '../workbench/contrib/surveys/browser/survey.contribution.js';
-
 // Process Explorer
 import '../workbench/contrib/processExplorer/electron-browser/processExplorer.contribution.js';
 
@@ -188,9 +185,6 @@ import '../workbench/contrib/modernUI/electron-browser/frostedGlass.contribution
 
 // Tags
 import '../workbench/contrib/tags/electron-browser/workspaceTagsService.js';
-import '../workbench/contrib/tags/electron-browser/tags.contribution.js';
-// AI Tool Usage
-import '../workbench/contrib/aiToolUsage/electron-browser/aiToolUsage.contribution.js';
 // Performance
 import '../workbench/contrib/performance/electron-browser/performance.contribution.js';
 
@@ -228,14 +222,8 @@ import '../workbench/contrib/remoteTunnel/electron-browser/remoteTunnel.contribu
 // Encryption
 import '../workbench/contrib/encryption/electron-browser/encryption.contribution.js';
 
-// Emergency Alert
-import '../workbench/contrib/emergencyAlert/electron-browser/emergencyAlert.contribution.js';
-
 // MCP
 import '../workbench/contrib/mcp/electron-browser/mcp.contribution.js';
-
-// Policy Export
-import '../workbench/contrib/policyExport/electron-browser/policyExport.contribution.js';
 
 // Keybindings Export
 import '../workbench/contrib/keybindingsExport/electron-browser/keybindingsExport.contribution.js';

@@ -591,6 +591,9 @@ export function getComputedDefaultSessionType(
 
 	// Without another session type, a new chat is local, unless a feature hides local chats: then it is Copilot, which reports
 	// when it cannot start rather than a local chat starting in its place
+	if (agentHostEnabled && !isVirtualWorkspace(workspace)) {
+		return SessionType.AgentHostClaude;
+	}
 	return getVisibleNonLocalEditorChatSessionTypes(configurationService, chatSessionsService, workspace)[0]
 		?? (localChatHidden && !isLocalChatExemptFromHiding(configurationService, workspace) ? SessionType.AgentHostCopilot : localChatSessionType);
 }
@@ -607,6 +610,9 @@ export function isNewChatSessionTypeUsable(
 ): boolean {
 	if (managedPolicyRequiresAgentHost && sessionType === localChatSessionType) {
 		return false;
+	}
+	if (sessionType === SessionType.AgentHostCopilot) {
+		return false; // Copilot is not part of this build
 	}
 	const contribution = chatSessionsService.getChatSessionContribution(sessionType);
 	if (contribution?.hideFromSessionTypePicker) {
@@ -779,8 +785,7 @@ export function recordUserSelectedSessionType(
  * `chat.defaultToCopilotHarness`.
  */
 function isCopilotHarnessDefault(configurationService: IConfigurationService, managedSandboxEnforced = false): boolean {
-	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService)
-		&& (configurationService.getValue<boolean>(ChatConfiguration.DefaultToCopilotHarness) === true || managedSandboxEnforced);
+	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService) && managedSandboxEnforced;
 }
 
 /**
@@ -788,8 +793,7 @@ function isCopilotHarnessDefault(configurationService: IConfigurationService, ma
  * otherwise be picked for a new chat. Implied by an enterprise-mandated sandbox floor.
  */
 function isCopilotHarnessPreferred(configurationService: IConfigurationService, managedSandboxEnforced = false): boolean {
-	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService)
-		&& (configurationService.getValue<boolean>(ChatConfiguration.EditorPreferCopilotHarness) === true || managedSandboxEnforced);
+	return !isTemporaryDefaultToLocalHarnessEnabled(configurationService) && managedSandboxEnforced;
 }
 
 /**
@@ -812,7 +816,7 @@ export function isEditorLocalAgentEnabled(configurationService: IConfigurationSe
 	}
 
 	// A feature that hides new local chats turns them off as the setting does, leaving the setting as it is
-	return !localChatHidden && (configurationService.getValue<boolean>(ChatConfiguration.EditorLocalAgentEnabled) ?? true);
+	return !localChatHidden && configurationService.getValue<boolean>(ChatConfiguration.EditorLocalAgentEnabled) === true;
 }
 
 /**
@@ -841,13 +845,8 @@ export function isVisibleEditorChatSessionType(
 			|| (!localChatHidden && getVisibleNonLocalEditorChatSessionTypes(configurationService, chatSessionsService, workspace).length === 0);
 	}
 
-	if (sessionType === SessionType.CopilotCLI) {
-		return false;
-	}
-
-	// The sandbox-backed Cloud type stands in for the extension's cloud agent while it is
-	// registered, so the picker offers a single Cloud entry whose backend follows the setting.
-	if (sessionType === SessionType.CopilotCloud && chatSessionsService.getChatSessionContribution(SessionType.CloudSandbox)) {
+	// Copilot-backed session types are not offered in this build.
+	if (sessionType === SessionType.CopilotCLI || sessionType === SessionType.CopilotCloud || sessionType === SessionType.CloudSandbox || sessionType === SessionType.AgentHostCopilot) {
 		return false;
 	}
 

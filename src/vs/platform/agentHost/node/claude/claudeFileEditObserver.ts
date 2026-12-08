@@ -59,6 +59,9 @@ export class ClaudeFileEditObserver extends Disposable {
 	 */
 	private readonly _editToolPaths = new Map<string, { readonly filePath: string; readonly toolName: string; readonly toolInput: unknown; readonly modelId: string | undefined; readonly clientContext?: IAgentHostClientTelemetryContext; readonly chatUri?: string }>();
 
+	/** The file-edit tool calls being tracked by `tool_use_id`, with the input they are tracked by. */
+	private readonly _starts = new Map<string, { readonly input: unknown; readonly started: Promise<void> }>();
+
 	constructor(
 		storage: URI,
 		chat: URI,
@@ -81,6 +84,28 @@ export class ClaudeFileEditObserver extends Disposable {
 	}
 
 	/**
+	 * Snapshots before-content for a file-edit tool that waits for this to run, so unlike in
+	 * {@link observeAssistant} the snapshot can't see what the tool writes.
+	 */
+	async prepareEdit(toolUseId: string, toolName: string, input: unknown, mode: PermissionMode | undefined): Promise<void> {
+		const filePath = isClaudeFileEditTool(toolName) ? getClaudeToolPath(toolName, input) : undefined;
+		if (filePath) {
+			await this._startEdit(toolUseId, filePath, mode, input).started;
+		}
+	}
+
+	private _startEdit(toolUseId: string, filePath: string, mode: PermissionMode | undefined, input: unknown) {
+		let start = this._starts.get(toolUseId);
+		if (!start) {
+			const started = this._editTracker.trackEditStart(filePath, mode, input).catch(err =>
+				this._logService.warn(`[ClaudeFileEditObserver] trackEditStart failed for ${filePath}: ${err}`));
+			start = { input, started };
+			this._starts.set(toolUseId, start);
+		}
+		return start;
+	}
+
+	/**
 	 * Snapshot before-content for any file-edit `tool_use` blocks
 	 * carried by an SDK assistant message. Caller must invoke this when
 	 * the SDK yields a canonical `'assistant'` message (full
@@ -100,9 +125,8 @@ export class ClaudeFileEditObserver extends Disposable {
 			if (!filePath) {
 				continue;
 			}
-			this._editToolPaths.set(block.id, { filePath, toolName: block.name, toolInput: block.input, modelId, clientContext, chatUri });
-			void this._editTracker.trackEditStart(filePath, mode, block.input).catch(err =>
-				this._logService.warn(`[ClaudeFileEditObserver] trackEditStart failed for ${filePath}: ${err}`));
+			const toolInput = this._startEdit(block.id, filePath, mode, block.input).input;
+			this._editToolPaths.set(block.id, { filePath, toolName: block.name, toolInput, modelId, clientContext, chatUri });
 		}
 	}
 
@@ -133,6 +157,7 @@ export class ClaudeFileEditObserver extends Disposable {
 				continue;
 			}
 			this._editToolPaths.delete(block.tool_use_id);
+			this._starts.delete(block.tool_use_id);
 			try {
 				await this._editTracker.completeEdit(tracked.filePath, tracked.toolInput);
 				const editChatUri = chat?.isSubagent ? chat.uri : tracked.chatUri ?? chat?.uri;

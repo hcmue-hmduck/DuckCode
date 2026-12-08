@@ -1579,12 +1579,8 @@ export class AgentHostSessionWorkingSet extends Disposable {
 			const diffs = changes.read(reader);
 			return channel && review ? review.project(channel, diffs.map(diff => ({ diff, nonce: this._fileChangeNonces.get(diff) })), reader).map(file => file.diff) : diffs;
 		});
-		// The Changes pill hides while the working set shows the changes, and while a new session's catalogue is pending. An
-		// input that shows only the working set, whose Changes pill is the session's, shows the pill again once the working set
-		// shows no files, such as after Keep, also files the input kept itself, so the session's other changes stay reachable.
-		// The working set shows in the input: while the input hides, such as in a read-only chat, the pill shows the changes.
-		this.changesPillHidden = derived(this, reader => workingSetPending.read(reader)
-			|| (this._widget.inputVisible.read(reader) && workingSetEnabled.read(reader) && (!this._options.workingSetOnly || this._widget.inputPart.sessionWorkingSetDiffs.read(reader).length > 0)));
+		// The editing session's bar and Source Control already show the changes, so the pill hides while the input shows.
+		this.changesPillHidden = derived(this, reader => workingSetPending.read(reader) || this._widget.inputVisible.read(reader));
 		// Undo reverts a file's changes with the host's file-level Discard Changes operation, when the host offers it.
 		const workingSetDiscard = derived<ChangesetOperation | undefined>(this, reader => {
 			const kind = changesetTarget.read(reader)?.changeset.changeKind;

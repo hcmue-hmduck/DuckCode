@@ -71,6 +71,7 @@ import { isChatModelIdle } from '../../common/model/chatModelIdle.js';
 import { ChatMode, getModeNameForTelemetry, IChatMode } from '../../common/chatModes.js';
 import { chatAgentLeader, ChatRequestAgentPart, ChatRequestDynamicVariablePart, ChatRequestSlashCommandPart, ChatRequestSlashPromptPart, ChatRequestToolPart, ChatRequestToolSetPart, chatSubcommandLeader, formatChatQuestion, IParsedChatRequest } from '../../common/requestParser/chatParserTypes.js';
 import { ChatRequestParser, IChatParserContext } from '../../common/requestParser/chatRequestParser.js';
+import { getAgentSessionProviderIcon } from '../agentSessions/agentSessions.js';
 import { getDynamicVariablesForWidget, getSelectedToolAndToolSetsForWidget } from '../attachments/chatVariables.js';
 import { ChatWidgetPasteTarget } from '../attachments/chatWidgetPasteTarget.js';
 import { ChatRequestQueueKind, ChatSendResult, ChatSendResultSent, IChatLocationData, IChatSendRequestOptions, IChatService, isChatFollowup } from '../../common/chatService/chatService.js';
@@ -1812,7 +1813,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 				} else {
 					additionalMessage = defaultAgent?.metadata.additionalWelcomeMessage;
 				}
-				if (!additionalMessage && (!this._lockedAgent || this._lockedAgent.agentHostProviderId)) {
+				if (!additionalMessage && !this._lockedAgent) {
 					additionalMessage = this._getGenerateInstructionsMessage();
 				}
 				const welcomeContent = this.getWelcomeViewContent(additionalMessage);
@@ -1996,6 +1997,15 @@ export class ChatWidget extends Disposable implements IChatWidget {
 				icon: providerIcon ?? Codicon.sendToRemoteAgent,
 				additionalMessage,
 				useLargeIcon: !!providerIcon,
+			};
+		}
+
+		if (this._lockedAgent?.agentHostProviderId) {
+			return {
+				title: this._lockedAgent.displayName,
+				message: new MarkdownString(localize('agentHostWelcomeMessage', "Describe a change, then keep or undo each edit in the editor.")),
+				icon: getAgentSessionProviderIcon(this._lockedAgent.id),
+				additionalMessage,
 			};
 		}
 

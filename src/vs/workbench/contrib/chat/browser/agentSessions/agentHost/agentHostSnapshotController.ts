@@ -399,6 +399,13 @@ export class AgentHostSnapshotController extends Disposable implements IChatEdit
 				updateReview(tx);
 			}
 		});
+		if (failures.length === 0) {
+			try {
+				await this._review.get()?.restoreChanges(this._checkpoints.map(checkpoint => checkpoint.requestId), this._currentCheckpointIndex.get() + 1);
+			} catch (error) {
+				this._logService.warn('[AgentHostSnapshotController] Could not restore the changes to review', error);
+			}
+		}
 		if (failures.length > 0) {
 			throw new Error(localize('agentHostSnapshot.restoreFailed', "Could not restore every file. Use Undo or Redo to recover the checkpoint. {0}", failures.map(error => error.message).join(' ')));
 		}

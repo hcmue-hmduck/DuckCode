@@ -67,14 +67,13 @@ export function getCodexThreadCoordinationCall(item: DynamicToolCallItem): ICode
 	};
 }
 
+/** Whether a persisted invocation can be one that {@link getCodexRolloutThreadCoordinationCall} recovers. */
+export function isCodexRolloutThreadCoordinationInput(input: string): boolean {
+	return input.includes(CREATE_THREAD_CALL_MARKER) || input.includes(SEND_MESSAGE_CALL_MARKER);
+}
+
 /** Recovers a completed thread-management call from its persisted invocation and output. */
 export function getCodexRolloutThreadCoordinationCall(input: string, output: readonly string[]): ICodexThreadCoordinationCall | undefined {
-	const result = readThreadResultText(output);
-	const targetThreadId = result?.threadId ?? result?.clientThreadId;
-	if (!targetThreadId) {
-		return undefined;
-	}
-
 	let toolName: ICodexThreadCoordinationCall['toolName'];
 	let label: string | undefined;
 	if (input.includes(CREATE_THREAD_CALL_MARKER)) {
@@ -84,6 +83,13 @@ export function getCodexRolloutThreadCoordinationCall(input: string, output: rea
 		toolName = SessionServerToolName.SendMessage;
 		label = readScriptStringProperty(input, 'prompt');
 	} else {
+		return undefined;
+	}
+
+	// Outputs of other calls can be large, so they aren't parsed.
+	const result = readThreadResultText(output);
+	const targetThreadId = result?.threadId ?? result?.clientThreadId;
+	if (!targetThreadId) {
 		return undefined;
 	}
 

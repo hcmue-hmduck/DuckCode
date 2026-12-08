@@ -24,14 +24,17 @@ import { ITextModel } from '../../../../../../editor/common/model.js';
 import { IResolvedTextEditorModel, ITextModelService } from '../../../../../../editor/common/services/resolverService.js';
 import { IEditorWorkerService } from '../../../../../../editor/common/services/editorWorker.js';
 import { localize } from '../../../../../../nls.js';
+import { isCodeEditor } from '../../../../../../editor/browser/editorBrowser.js';
 import { AccessibilitySignal, IAccessibilitySignalService } from '../../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
-import { AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID, AGENT_HOST_DISCARD_CHANGES_OPERATION_ID } from '../../../../../../platform/agentHost/common/agentHostChangesetOperationService.js';
+import { AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID, AGENT_HOST_DISCARD_CHANGES_OPERATION_ID, AGENT_HOST_RESTORE_CHANGES_OPERATION_ID } from '../../../../../../platform/agentHost/common/agentHostChangesetOperationService.js';
+import { toCheckpointMeta } from '../../../../../../platform/agentHost/common/meta/agentCheckpointMeta.js';
 import { IAgentHostConnectionsService, IAgentHostSessionResolution } from '../../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import { ChangesetKind, resolveChangesetUriTemplate } from '../../../../../../platform/agentHost/common/changesetUri.js';
 import { IAgentSubscription, observableFromSubscription } from '../../../../../../platform/agentHost/common/state/agentSubscription.js';
 import { ChangesetFileStatus, ChangesetOperationScope, ChangesetOperationStatus, ChangesetOperationTargetKind, ChangesetState, ChangesetStatus, SessionState, StateComponents, type TextRange } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { getChangesetFileStatus } from '../../../../../../platform/agentHost/common/agentHostProtocolTransition.js';
+import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
@@ -53,6 +56,9 @@ import { AgentHostCheckpointReview, IAgentHostCheckpointReviewSource } from './a
 
 /** How long diffs between versions of a file may take before the file is compared as a whole. */
 const DIFF_TIMEOUT_MS = 1000;
+
+/** How long after a request completed the files it edited are still opened. */
+const EDITED_FILE_OPEN_TIMEOUT_MS = 5_000;
 
 /** How long an operation waits for the Working Set to finish updating. */
 const WORKING_SET_READY_TIMEOUT_MS = 30_000;
@@ -270,6 +276,8 @@ export class AgentHostEditReview extends Disposable implements IWorkingSetOperat
 	private readonly _blockedFiles = new ResourceSet();
 	private readonly _suspendedEntries = this._register(new DisposableResourceMap<AgentHostEditReviewEntry>());
 	private readonly _lifetimeToken = cancelOnDispose(this._store);
+	/** The files that were opened because the request edited them. */
+	private _opened: { readonly requestId: string; readonly files: ResourceSet } | undefined;
 
 	constructor(
 		readonly chatSessionResource: URI,
@@ -287,6 +295,7 @@ export class AgentHostEditReview extends Disposable implements IWorkingSetOperat
 		@IUriIdentityService private readonly _uriIdentityService: IUriIdentityService,
 		@ILogService private readonly _logService: ILogService,
 		@IEditorWorkerService private readonly _editorWorkerService: IEditorWorkerService,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
 	) {
 		super();
 		this._register(this._textFileService.files.retainResolvedContent());
@@ -444,12 +453,16 @@ export class AgentHostEditReview extends Disposable implements IWorkingSetOperat
 				continue;
 			}
 			try {
+				const previous = this._entries.get(resource)?.file;
 				await this._updateFile(resource, file, token);
 				if (token.isCancellationRequested) {
 					return;
 				}
 				const entry = this._entries.get(resource);
 				if (entry) {
+					if (!previous || !isSameWorkingSetFile(previous, file)) {
+						this._openEditedFile(resource);
+					}
 					if (entry.isAgentEditing) {
 						await entry.getDiffInfo();
 						const workingSet = this._workingSet.get();
@@ -483,6 +496,43 @@ export class AgentHostEditReview extends Disposable implements IWorkingSetOperat
 				this._removeEntry(entry);
 			}
 		}
+	}
+
+	/** Makes the Working Set match files that were restored to their state after the first `count` of the chat's `turns`. */
+	async restoreChanges(turns: readonly string[], count: number): Promise<void> {
+		const workingSet = this._workingSet.get();
+		if (workingSet && await whenReady(workingSet.subscription)) {
+			await workingSet.connection.invokeChangesetOperation({
+				channel: workingSet.channel.toString(),
+				operationId: AGENT_HOST_RESTORE_CHANGES_OPERATION_ID,
+				_meta: toCheckpointMeta({ turns, count }),
+			});
+		}
+	}
+
+	/** Opens a file the latest request edited, so its changes are seen without looking for them. */
+	private _openEditedFile(resource: URI): void {
+		const chat = this._chatService.getSession(this.chatSessionResource);
+		const request = chat?.lastRequest;
+		// Some agents report their edits only when they finish.
+		const justCompleted = Date.now() - (request?.response?.completedAt ?? 0) < EDITED_FILE_OPEN_TIMEOUT_MS;
+		const requestId = chat?.requestInProgress.get() || justCompleted ? request?.id : undefined;
+		if (!requestId || !this._configurationService.getValue<boolean>('accessibility.openChatEditedFiles')) {
+			return;
+		}
+		if (this._opened?.requestId !== requestId) {
+			this._opened = { requestId, files: new ResourceSet() };
+		}
+		const { files } = this._opened;
+		if (files.has(resource)) {
+			return;
+		}
+		// Only the first file is shown, and not while the user types in another one.
+		const control = this._editorService.activeTextEditorControl;
+		const inactive = files.size > 0 || (isCodeEditor(control) && control.hasTextFocus());
+		files.add(resource);
+		this._editorService.openEditor({ resource, options: { inactive, preserveFocus: true, pinned: true, isExplicit: false } })
+			.catch(error => this._logService.warn(`[AgentHostEditReview] Could not open ${resource}`, error));
 	}
 
 	private _handleReviewError(resource: URI, error: unknown): void {

@@ -20,13 +20,14 @@ import { ConfigPropertySchema, ConfigSchema, SessionModelInfo } from '../../../.
 import { readAgentModelRouterRoutesMeta, readAgentModelRouterSwitchingMeta, readAgentModelAutoTierPromotionsMeta, readAgentModelAutoTiersMeta, isAgentModelFusion, readAgentModelFusionInlineChatTier, readAgentModelPricingMeta, type IAgentModelAutoTierPromotion, type IAgentModelAutoTiersMeta } from '../../../../../../platform/agentHost/common/meta/agentModelMeta.js';
 import { readAgentManagedModelDefaults, readAgentModelConfigurationDefaults } from '../../../../../../platform/agentHost/common/meta/agentModelConfigurationMeta.js';
 import { readAgentModelByokIdentifier } from '../../../../../../platform/agentHost/common/agentModelByokMeta.js';
-import { readAgentModelGroupId, readAgentModelSourceId } from '../../../../../../platform/agentHost/common/agentModelSource.js';
+import { readAgentModelDescription, readAgentModelGroupId, readAgentModelSourceId } from '../../../../../../platform/agentHost/common/agentModelSource.js';
 import { parseByokModelSourceId } from '../../../../../../platform/agentHost/common/byokModelSource.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel } from '../../../../../../platform/agentHost/common/reasoningEffort.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { isModelRouterRow, readModelRouterDescription, readModelRouterUri } from '../../../../../../platform/agentHost/common/modelRouter.js';
 import { nullExtensionDescription } from '../../../../../services/extensions/common/extensions.js';
 import type { IAgentHostModelRouterStatusService } from './agentHostModelRouterStatusService.js';
+import { ChatAgentLocation } from '../../../common/constants.js';
 import { AUTO_RAW_MODEL_ID, COPILOT_VENDOR_ID, ILanguageModelChatMetadata, ILanguageModelChatMetadataAndIdentifier, ILanguageModelChatProvider, ILanguageModelConfigurationSchema, ILanguageModelsService } from '../../../common/languageModels.js';
 
 /**
@@ -162,7 +163,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 		const additionalModels = new Map(this._additionalModels.map(model => [model.id, model]));
 		return [...this._models, ...this._additionalModels.filter(model => !hostModelIds.has(model.id))]
 			.filter(m => m.policyState !== 'disabled')
-			.map(m => {
+			.map((m, index) => {
 				const modelGroup = this._modelGroupFor(m);
 				const additional = additionalModels.get(m.id);
 				const matchingAdditional = m.id !== AUTO_RAW_MODEL_ID && additional?.provider === m.provider
@@ -227,7 +228,8 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 						maxInputTokens,
 						maxOutputTokens,
 						maxContextWindowTokens: m.maxContextWindow ?? known?.maxContextWindowTokens,
-						isDefaultForLocation: {},
+						// The host lists the agent's own default first.
+						isDefaultForLocation: index === 0 ? { [ChatAgentLocation.Chat]: true } : {},
 						isUserSelectable: true,
 						statusIcon: notices?.rowWarning ? Codicon.warning : undefined,
 						warningText,
@@ -289,7 +291,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 	/**
 	 * The picker detail and description of a model that routes across others: Auto advertises its
 	 * discount, HydraFusion that it is a research preview, and a model router its own description.
-	 * Other models have neither.
+	 * Other models have the description their agent gives, if any.
 	 */
 	private _routingPresentationFor(model: SessionModelInfo, discountPercent: number | undefined): { detail?: string; description?: string } {
 		if (model.id === AUTO_RAW_MODEL_ID) {
@@ -312,7 +314,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 				description: localize('agentHost.hydraFusion.routingDescription', "{0} routes the first eligible turn and may use multiple models.", model.name),
 			};
 		}
-		return {};
+		return { description: readAgentModelDescription(model) };
 	}
 
 	/**

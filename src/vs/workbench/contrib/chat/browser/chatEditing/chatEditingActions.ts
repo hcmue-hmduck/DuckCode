@@ -545,6 +545,7 @@ registerAction2(class RestoreCheckpointAction extends Action2 {
 			tooltip: localize2('chat.restoreCheckpoint.tooltip', "Restores workspace and chat to this point"),
 			f1: false,
 			category: CHAT_CATEGORY,
+			icon: Codicon.discard,
 			keybinding: {
 				primary: KeyCode.Delete,
 				mac: {
@@ -555,10 +556,10 @@ registerAction2(class RestoreCheckpointAction extends Action2 {
 			},
 			menu: [
 				{
-					id: MenuId.ChatMessageCheckpoint,
+					id: MenuId.ChatMessageTitle,
 					group: 'navigation',
 					order: 2,
-					when: ContextKeyExpr.and(ChatContextKeys.isRequest, ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession), ChatContextKeys.isFirstRequest.negate(), ChatContextKeys.readOnly.negate())
+					when: ContextKeyExpr.and(ChatContextKeys.isRequest, ChatContextKeys.isPendingRequest.negate(), ContextKeyExpr.equals(`config.${ChatConfiguration.CheckpointsEnabled}`, true), ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession), ChatContextKeys.readOnly.negate())
 				}
 			]
 		});
@@ -599,14 +600,6 @@ registerAction2(class StartOverAction extends Action2 {
 			tooltip: localize2('chat.startOver.tooltip', "Clears the chat and undoes all changes"),
 			f1: false,
 			category: CHAT_CATEGORY,
-			menu: [
-				{
-					id: MenuId.ChatMessageCheckpoint,
-					group: 'navigation',
-					order: 2,
-					when: ContextKeyExpr.and(ChatContextKeys.isRequest, ContextKeyExpr.or(ChatContextKeys.lockedToCodingAgent.negate(), ChatContextKeyExprs.isAgentHostSession), ChatContextKeys.isFirstRequest, ChatContextKeys.readOnly.negate())
-				}
-			]
 		});
 	}
 

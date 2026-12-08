@@ -166,9 +166,12 @@ function parseUserMessage(msg: SessionMessage, timestamp: string | undefined): P
 		const results = content.filter((b): b is UserToolResultBlock => b.type === 'tool_result');
 		return results.length > 0 ? { kind: 'user-tool-results', uuid: msg.uuid, results, timestamp } : undefined;
 	}
+	// The references that were added to the prompt are for Claude only.
+	const ownText = textBlocks.filter(b => !b.text.startsWith('<system-reminder>\nThe user provided the following references:'));
+	const prompt = ownText.length > 0 ? ownText : textBlocks;
 	// Mixed or text-only: text wins — matches prior behavior where tool_results
 	// in a text-bearing envelope are dropped (they should already have been delivered).
-	return { kind: 'user-text', uuid: msg.uuid, text: textBlocks.map(b => b.text).join('\n'), timestamp };
+	return { kind: 'user-text', uuid: msg.uuid, text: prompt.map(b => b.text).join('\n'), timestamp };
 }
 
 function parseAssistantMessage(msg: SessionMessage, timestamp: string | undefined): ParsedSessionMessage | undefined {

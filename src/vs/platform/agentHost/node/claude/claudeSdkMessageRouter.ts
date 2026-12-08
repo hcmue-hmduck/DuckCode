@@ -68,6 +68,11 @@ export class ClaudeSdkMessageRouter extends Disposable {
 		this._terminalOutputs = instantiationService.createInstance(ClaudeTerminalOutputs);
 	}
 
+	/** See {@link ClaudeFileEditObserver.prepareEdit}. */
+	prepareFileEdit(toolUseId: string, toolName: string, input: unknown, mode: PermissionMode | undefined): Promise<void> {
+		return this._editObserver.prepareEdit(toolUseId, toolName, input, mode);
+	}
+
 	async handle(message: SDKMessage, turnId: string | undefined, context?: IClaudeSdkMessageContext): Promise<void> {
 		if (message.type === 'assistant') {
 			this._editObserver.observeAssistant(message, context?.mode, context?.clientContext, this._getEditChatUri(message.parent_tool_use_id));

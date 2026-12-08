@@ -80,6 +80,9 @@ export interface IChatAddRequestEvent {
 	kind: 'addRequest';
 }
 
+/** The shortest time between two updates of a response that is being streamed. */
+const RESPONSE_CHANGE_INTERVAL_MS = 125;
+
 /** The content or state of an existing response changed. */
 export interface IChatChangeResponseEvent {
 	kind: 'changeResponse';
@@ -447,8 +450,27 @@ export class ChatViewModel extends Disposable implements IChatViewModel {
 		const store = new DisposableStore();
 		this._responseDisposables.set(responseModel.id, store);
 		const response = store.add(this.instantiationService.createInstance(ChatResponseViewModel, responseModel, this));
+		let lastChange = 0;
+		let lastPartCount = 0;
+		const fireChange = () => {
+			lastChange = Date.now();
+			lastPartCount = responseModel.response.value.length;
+			this._onDidChange.fire({ kind: 'changeResponse', response });
+		};
+		const changeScheduler = store.add(new RunOnceScheduler(fireChange, RESPONSE_CHANGE_INTERVAL_MS));
 		store.add(response.onDidChange(() => {
-			return this._onDidChange.fire({ kind: 'changeResponse', response });
+			// A streaming response changes with every few characters, and each change lays out the list again.
+			const remaining = lastChange + RESPONSE_CHANGE_INTERVAL_MS - Date.now();
+			const parts = responseModel.response.value;
+			const lastPartKind = parts.at(-1)?.kind;
+			// Anything but more text, such as a tool that waits for approval, shows immediately.
+			const isMoreText = !response.isComplete && parts.length === lastPartCount && (lastPartKind === 'markdownContent' || lastPartKind === 'thinking');
+			if (!isMoreText || remaining <= 0 || remaining > RESPONSE_CHANGE_INTERVAL_MS) {
+				changeScheduler.cancel();
+				fireChange();
+			} else if (!changeScheduler.isScheduled()) {
+				changeScheduler.schedule(remaining);
+			}
 		}));
 		this._visibleItemsCache = undefined;
 		this._items.splice(index, 0, response);

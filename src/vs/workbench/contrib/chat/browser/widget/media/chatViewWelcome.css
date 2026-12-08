@@ -104,7 +104,7 @@ div.chat-welcome-view {
 	& > .chat-welcome-view-icon .codicon {
 		color: var(--vscode-descriptionForeground);
 		font-size: 40px;
-		margin-bottom: 24px;
+		margin-bottom: var(--vscode-spacing-size120);
 	}
 
 	& > .chat-welcome-view-icon.custom-icon {
@@ -131,8 +131,8 @@ div.chat-welcome-view {
 	}
 
 	& > .chat-welcome-view-title {
-		font-size: 13px;
-		font-weight: 600;
+		font-size: var(--vscode-fontSize-heading2);
+		font-weight: var(--vscode-fontWeight-semiBold);
 		color: var(--vscode-foreground);
 		margin-top: 5px;
 		text-align: center;

@@ -18,7 +18,7 @@ import { ChatSpeechToTextState, IChatSpeechToTextService } from '../../../chat/b
 import { activeDictationEditor, cancelDictation, isDictating, startDictation, stopDictation } from '../../../chat/browser/speechToText/dictationSession.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
-import { EditorAction2, EditorContributionInstantiation, registerEditorContribution } from '../../../../../editor/browser/editorExtensions.js';
+import { EditorAction2 } from '../../../../../editor/browser/editorExtensions.js';
 import { EditorContextKeys } from '../../../../../editor/common/editorContextKeys.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -28,7 +28,7 @@ import { EditOperation } from '../../../../../editor/common/core/editOperation.j
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { MenuId } from '../../../../../platform/actions/common/actions.js';
 import { assertReturnsDefined } from '../../../../../base/common/types.js';
 import { ActionBar } from '../../../../../base/browser/ui/actionbar/actionbar.js';
 import { toAction } from '../../../../../base/common/actions.js';
@@ -402,7 +402,3 @@ export class EditorDictation extends Disposable implements IEditorContribution {
 		this.sessionDisposables.clear();
 	}
 }
-
-registerEditorContribution(EditorDictation.ID, EditorDictation, EditorContributionInstantiation.Lazy);
-registerAction2(EditorDictationStartAction);
-registerAction2(EditorDictationStopAction);

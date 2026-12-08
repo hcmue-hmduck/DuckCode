@@ -240,10 +240,6 @@ import '../workbench/contrib/chatWindow/browser/chatWindow.contribution.js';
 import '../workbench/contrib/imageCarousel/browser/imageCarousel.contribution.js';
 import '../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 
-// Voice Mode (voice UI actions, settings and context keys)
-import '../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
-import './contrib/chat/browser/voiceBridge.contribution.js';
-
 // Interactive
 import '../workbench/contrib/interactive/browser/interactive.contribution.js';
 
@@ -418,9 +414,6 @@ import '../workbench/contrib/authentication/browser/authentication.contribution.
 // User Data Profiles
 import '../workbench/contrib/userDataProfile/browser/userDataProfile.contribution.js';
 
-// Continue Edit Session
-import '../workbench/contrib/editSessions/browser/editSessions.contribution.js';
-
 // Remote Coding Agents
 import '../workbench/contrib/remoteCodingAgents/browser/remoteCodingAgents.contribution.js';
 
@@ -462,9 +455,6 @@ import '../workbench/contrib/dropOrPasteInto/browser/dropOrPasteInto.contributio
 
 // Edit Telemetry
 import '../workbench/contrib/editTelemetry/browser/editTelemetry.contribution.js';
-
-// AI Tool Usage
-import '../workbench/contrib/aiToolUsage/browser/aiToolUsage.contribution.js';
 
 // Opener
 import '../workbench/contrib/opener/browser/opener.contribution.js';

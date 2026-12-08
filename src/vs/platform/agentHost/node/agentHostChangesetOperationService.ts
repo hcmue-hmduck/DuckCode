@@ -16,7 +16,7 @@ import type { InvokeChangesetOperationParams, InvokeChangesetOperationResult } f
 import { AHP_SESSION_NOT_FOUND, JsonRpcErrorCodes, ProtocolError } from '../common/state/sessionProtocol.js';
 import { ActionType } from '../common/state/sessionActions.js';
 import { ChangesetOperationScope, ChangesetOperationStatus, ChangesetOperationTargetKind, isAhpChatChannel, ISessionGitHubState, readFolderGitHubState, readSessionGitHubState, readSessionGitState, type ChangesetOperation, type ErrorInfo, type ISessionGitState } from '../common/state/sessionState.js';
-import { AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID, AGENT_HOST_DISCARD_CHANGES_OPERATION_ID, AGENT_HOST_MERGE_CHANGESET_OPERATION_ID, AGENT_HOST_PULL_REQUEST_OPERATION_IDS, type IChangesetOperationContribution, type IAgentHostChangesetOperationService, type IChangesetOperationContext, type IChangesetOperationHandler, type IChangesetOperationRegistry } from '../common/agentHostChangesetOperationService.js';
+import { AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID, AGENT_HOST_DISCARD_CHANGES_OPERATION_ID, AGENT_HOST_MERGE_CHANGESET_OPERATION_ID, AGENT_HOST_PULL_REQUEST_OPERATION_IDS, AGENT_HOST_RESTORE_CHANGES_OPERATION_ID, type IChangesetOperationContribution, type IAgentHostChangesetOperationService, type IChangesetOperationContext, type IChangesetOperationHandler, type IChangesetOperationRegistry } from '../common/agentHostChangesetOperationService.js';
 import { getCapturedCredentialSourceKey, type IAgentHostCredentialSource } from '../common/agentHostCredentials.js';
 import { LIST_BASE_BRANCHES_OPERATION_ID, SET_BASE_BRANCH_OPERATION_ID } from '../common/meta/agentBaseBranchOperationMeta.js';
 import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateManager.js';
@@ -38,7 +38,7 @@ function requiresGitState(kind: ChangesetKind | undefined): boolean {
 
 /** Whether `operation` can be advertised before the Git state is known, or in a folder without Git. */
 function isAvailableWithoutGitState(operation: ChangesetOperation): boolean {
-	return operation.id === AGENT_HOST_DISCARD_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID;
+	return operation.id === AGENT_HOST_DISCARD_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_RESTORE_CHANGES_OPERATION_ID;
 }
 
 export class AgentHostChangesetOperationService extends Disposable implements IAgentHostChangesetOperationService {
@@ -193,7 +193,7 @@ export class AgentHostChangesetOperationService extends Disposable implements IA
 		}
 		// The Working Set only offers operations on its own changes, not the repository's.
 		if (context.changesetKind === ChangesetKind.WorkingSet) {
-			operations = operations.filter(operation => operation.id === AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_DISCARD_CHANGES_OPERATION_ID);
+			operations = operations.filter(operation => operation.id === AGENT_HOST_ACCEPT_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_DISCARD_CHANGES_OPERATION_ID || operation.id === AGENT_HOST_RESTORE_CHANGES_OPERATION_ID);
 		}
 		const parsed = parseChangesetUri(context.changesetUri);
 		const ownerKey = context.ownerKey ?? parsed?.ownerUri ?? context.sessionKey;

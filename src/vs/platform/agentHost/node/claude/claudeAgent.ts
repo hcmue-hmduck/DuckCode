@@ -7,6 +7,7 @@ import type { CCAModel } from '@vscode/copilot-api';
 import type { ModelInfo, OnElicitation, Options, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as fs from 'fs/promises';
+import { homedir } from 'os';
 import { Limiter, retry, SequencerByKey } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../base/common/errors.js';
@@ -16,9 +17,13 @@ import { IObservable, observableValue } from '../../../../base/common/observable
 import { extUriBiasedIgnorePathCase, isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { join } from '../../../../base/common/path.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../instantiation/common/instantiation.js';
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
+import { AgentAccounts } from '../shared/agentAccounts.js';
+import { findClaudeExtensionExecutable } from '../shared/extensionExecutable.js';
+import { createAgentModelDescriptionMeta } from '../../common/agentModelSource.js';
 import { ILogService } from '../../../log/common/log.js';
 import { IAgentHostStartupPerformance } from '../agentHostStartupPerformance.js';
 import { IProductService } from '../../../product/common/productService.js';
@@ -151,6 +156,9 @@ function toAgentModelInfo(m: CCAModel, provider: AgentProvider): IAgentModelInfo
  */
 const SDK_DEFAULT_MODEL_VALUE = 'default';
 
+/** Names the directory in which Claude keeps its account, settings and chats. */
+const CLAUDE_CONFIG_DIRECTORY_VARIABLE = 'CLAUDE_CONFIG_DIR';
+
 /**
  * Whether `m` is the SDK's {@link SDK_DEFAULT_MODEL_VALUE} alias rather than a
  * real model. The alias resolves to a concrete model (`ModelInfo.resolvedModel`)
@@ -181,6 +189,7 @@ export function fromSdkModelInfo(m: ModelInfo, provider: AgentProvider): IAgentM
 		name: m.displayName,
 		supportsVision: false,
 		...(configSchema ? { configSchema } : {}),
+		...(m.description ? { _meta: createAgentModelDescriptionMeta(m.description) } : {}),
 	};
 }
 
@@ -659,6 +668,36 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	) {
 		super();
 		this._metadataStore = _instantiationService.createInstance(ClaudeSessionMetadataStore);
+		const configDirectory = process.env[CLAUDE_CONFIG_DIRECTORY_VARIABLE];
+		const defaultDirectory = configDirectory || join(homedir(), '.claude');
+		// Read by the Claude processes and, for the saved chats, the SDK in this one
+		const applyAccount = () => {
+			const directory = this._accounts.directory ?? configDirectory;
+			if (directory) {
+				process.env[CLAUDE_CONFIG_DIRECTORY_VARIABLE] = directory;
+			} else {
+				delete process.env[CLAUDE_CONFIG_DIRECTORY_VARIABLE];
+			}
+		};
+		this._accounts = this._register(new AgentAccounts({
+			agent: this.id,
+			environmentVariable: CLAUDE_CONFIG_DIRECTORY_VARIABLE,
+			defaultDirectory,
+			shared: ['projects', 'file-history', 'settings.json', 'CLAUDE.md', 'skills', 'plugins', 'agents', 'commands', 'rules', 'hooks'],
+			signInArguments: ['auth', 'login'],
+			signOutArguments: ['auth', 'logout'],
+			findExecutable: findClaudeExtensionExecutable,
+			checkCanChange: () => { },
+			didChange: async () => {
+				applyAccount();
+				// A running turn ends with the account it started with; the next one restarts Claude.
+				for (const session of this._allLiveSessions()) {
+					session.markMcpConfigurationDirty();
+				}
+				await this._startModelRefresh();
+			},
+		}, this._configurationService, this._logService));
+		applyAccount();
 		this._terminalOutputs = _instantiationService.createInstance(ClaudeTerminalOutputs);
 		this._register(this._gitHubEndpointService.onDidChange(() => {
 			this._gitHubEndpointGeneration++;
@@ -713,6 +752,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	 */
 	private readonly _sdkSetupChannel: AgentSdkSetupChannel;
 
+	private readonly _accounts: AgentAccounts;
+
 	/**
 	 * The fallback transport for a session whose model names no provider (model-less
 	 * or a bare/legacy id). Read on demand at materialize — never cached — from live
@@ -750,16 +791,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	}
 
 	getProtectedResources(): ProtectedResourceMetadata[] {
-		// Always listed, always optional. Listing it is what lets the host forward a
-		// token to an already-signed-in user (matching ignores `required`); the
-		// unconditional `required: false` is what stops `resolveSignedOutWindowGate`
-		// walling off the whole Agents window before the user reaches a surface that
-		// could explain itself.
-		const copilotResource = this._gitHubEndpointService.getCopilotResource();
-		return [
-			{ ...copilotResource, required: false },
-			this._gitHubEndpointService.getRepoResource(),
-		];
+		// Claude runs on the user's own Anthropic account, so it never asks for a Copilot token.
+		return [this._gitHubEndpointService.getRepoResource()];
 	}
 
 	/**
@@ -1006,18 +1039,24 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			[Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<SDKUserMessage>>(() => { /* never resolves */ }) }),
 		};
 		const options = buildModelEnumerationOptions();
+		const accountDirectory = this._accounts.directory;
 		const query = await this._sdkService.query({ prompt: neverYieldingPrompt, options });
 		try {
 			const [account, models] = await Promise.all([query.accountInfo(), query.supportedModels()]);
 			const setUp = isClaudeAccountSetUp(account);
 			this._nativeAccountSetUp = setUp;
+			this._accounts.describe(accountDirectory, account.email, account.subscriptionType);
 			// Origin only — never the credential itself.
 			this._logService.info(`[Claude] Native account check: setUp=${setUp}, provider=${account.apiProvider ?? 'none'}, tokenSource=${account.tokenSource ?? 'absent'}, apiKeySource=${account.apiKeySource ?? 'absent'}`);
 			if (!setUp) {
 				return [];
 			}
+			// The model the account's default stands for leads, as clients select the first one.
+			const defaultModel = models.find(isSdkDefaultModel)?.resolvedModel;
+			const isDefault = (m: ModelInfo) => defaultModel !== undefined && (m.value === defaultModel || m.resolvedModel === defaultModel);
 			return models
 				.filter(m => !isSdkDefaultModel(m))
+				.sort((a, b) => Number(isDefault(b)) - Number(isDefault(a)))
 				.map(m => fromSdkModelInfo(m, this.id));
 		} finally {
 			// `close()` terminates the subprocess; aborting the controller is a

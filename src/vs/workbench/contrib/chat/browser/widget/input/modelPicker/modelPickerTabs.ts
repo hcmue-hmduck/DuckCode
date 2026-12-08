@@ -7,6 +7,7 @@ import { IStringDictionary } from '../../../../../../../base/common/collections.
 import { ThemeIcon } from '../../../../../../../base/common/themables.js';
 import { isDefined } from '../../../../../../../base/common/types.js';
 import { localize } from '../../../../../../../nls.js';
+import { SessionType } from '../../../../common/chatSessionsService.js';
 import { COPILOT_VENDOR_ID, getLanguageModelProviderIcon, ILanguageModelChatMetadata, ILanguageModelChatMetadataAndIdentifier, ILanguageModelsService, IModelControlEntry, isUserProvidedModel, LanguageModelProviderIcon } from '../../../../common/languageModels.js';
 import { buildModelToProviderGroupMap, getProviderGroupForModel, getProviderGroupKey, IProviderGroupInfo, isVersionAtLeast } from './modelPickerItemPrimitives.js';
 import { isDeprecated } from './modelPickerBadges.js';
@@ -265,6 +266,12 @@ export function buildModelPickerSections(options: IModelPickerSectionsOptions): 
 	};
 }
 
+/** Whether the model is one of Claude, Codex or Antigravity, of which the picker lists all, in their order. */
+export function isAgentModel(model: ILanguageModelChatMetadataAndIdentifier): boolean {
+	const sessionType = model.metadata.targetChatSessionType;
+	return sessionType === SessionType.AgentHostClaude || sessionType === SessionType.AgentHostCodex || sessionType === SessionType.AgentHostAntigravity;
+}
+
 /**
  * The brand a model's name leads with, e.g. "Claude" in "Claude Opus 5" or "GPT" in
  * "GPT-6 Sol", which stands in for the provider that makes it.
@@ -299,6 +306,9 @@ function sortByBrandThenCost(
 	speedVariants: ReadonlyMap<string, IModelSpeedVariants>,
 	costMeasures: readonly CostMeasure[],
 ): ILanguageModelChatMetadataAndIdentifier[] {
+	if (models.every(isAgentModel)) {
+		return [...models]; // in the order the agent lists them
+	}
 	const byBrand = new Map<string, ILanguageModelChatMetadataAndIdentifier[]>();
 	for (const model of models) {
 		const brand = getModelBrand(model);

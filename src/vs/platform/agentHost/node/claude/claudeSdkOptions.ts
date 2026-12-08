@@ -33,6 +33,9 @@ export type ClaudeDeniedMcpServerSpec =
 	| { readonly serverName?: never; readonly serverCommand: NonNullable<ClaudeSdkDeniedMcpServerSpec['serverCommand']>; readonly serverUrl?: never }
 	| { readonly serverName?: never; readonly serverCommand?: never; readonly serverUrl: string };
 
+/** Edits by shell commands can't be reviewed, as the host doesn't know which files they change. */
+const FILE_EDIT_INSTRUCTIONS = 'The user reviews your file changes as inline diffs in the editor, and can undo them. Only changes made with the Edit, Write and NotebookEdit tools are shown there, so use these tools to create or change files, rather than shell commands such as sed, cat with a heredoc, or scripts.';
+
 /**
  * Inputs to {@link buildOptions} that vary per startup. Pure-data: no
  * services, no live event subscribers. The function is a deterministic
@@ -55,7 +58,7 @@ export interface IBuildOptionsInput {
 	readonly permissionMode: ClaudePermissionMode;
 	readonly canUseTool: NonNullable<Options['canUseTool']>;
 	readonly onElicitation: OnElicitation;
-	readonly onPreToolUse?: (toolName: string, input: unknown) => SyncHookJSONOutput | undefined;
+	readonly onPreToolUse?: (toolName: string, input: unknown, toolUseId: string) => Promise<SyncHookJSONOutput | undefined>;
 	readonly isResume: boolean;
 	/**
 	 * One-shot SDK assistant-message uuid to resume *up to and including*
@@ -154,7 +157,7 @@ export async function buildOptions(
 		hooks.PreToolUse = [{
 			hooks: [async hookInput => {
 				const preToolUse = hookInput as PreToolUseHookInput;
-				return input.onPreToolUse?.(preToolUse.tool_name, preToolUse.tool_input) ?? {};
+				return await input.onPreToolUse?.(preToolUse.tool_name, preToolUse.tool_input, preToolUse.tool_use_id) ?? {};
 			}],
 		}];
 	}
@@ -203,7 +206,7 @@ export async function buildOptions(
 				? { deniedMcpServers: [...input.deniedMcpServers] }
 				: {}),
 		},
-		systemPrompt: { type: 'preset', preset: 'claude_code' },
+		systemPrompt: { type: 'preset', preset: 'claude_code', append: FILE_EDIT_INSTRUCTIONS },
 		...(Object.keys(hooks).length > 0 ? { hooks } : {}),
 		stderr: logStderr,
 	};

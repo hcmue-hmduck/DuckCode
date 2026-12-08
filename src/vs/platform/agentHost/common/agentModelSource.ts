@@ -55,3 +55,18 @@ export function readAgentModelGroupId(model: IAgentModelInfo | SessionModelInfo)
 	const value = meta[AGENT_MODEL_GROUP_ID_META_KEY];
 	return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
+
+/** Well-known key carrying a model's description under its open `_meta` bag. */
+const AGENT_MODEL_DESCRIPTION_META_KEY = 'modelDescription';
+
+/** Builds a `_meta` payload carrying what the agent says about a model, if anything. */
+export function createAgentModelDescriptionMeta(description: string | undefined): Record<string, unknown> | undefined {
+	return description ? { [AGENT_MODEL_DESCRIPTION_META_KEY]: description } : undefined;
+}
+
+/** Reads a model's description from the open `_meta` bag, ignoring invalid values. */
+export function readAgentModelDescription(model: IAgentModelInfo | SessionModelInfo): string | undefined {
+	const meta = model._meta;
+	const value = meta?.[AGENT_MODEL_DESCRIPTION_META_KEY];
+	return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
