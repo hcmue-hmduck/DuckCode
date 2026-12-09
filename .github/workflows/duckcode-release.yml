@@ -134,7 +134,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # A pushed tag has no inputs: it is a pre-release too
-          PRERELEASE: ${{ inputs.prerelease != false }}
+          PRERELEASE: ${{ github.event_name == 'push' || inputs.prerelease }}
         run: |
           VERSION="$(node -p "require('./package.json').version")"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
