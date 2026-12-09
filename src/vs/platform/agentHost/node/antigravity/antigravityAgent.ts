@@ -38,6 +38,7 @@ import { ActiveClientToolSet, structuralToolsEqual } from '../activeClientState.
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { convertToolCallResult } from '../claude/clientTools/claudeClientToolResult.js';
 import { AgentAccountChannel } from '../shared/agentAccounts.js';
+import { parseAntigravityQuota, type IAntigravityQuota } from './antigravityQuota.js';
 import { ClientToolCalls } from '../shared/clientToolCalls.js';
 import { FileEditTracker } from '../shared/fileEditTracker.js';
 import { AntigravityAcpClient, getAntigravityEnvironment, type AcpPermissionOutcome, type IAcpPermissionRequest, type IAcpSessionUpdate, type IAcpToolCall } from './antigravityAcpClient.js';
@@ -48,6 +49,9 @@ const TURNS_METADATA_KEY = 'antigravity.turns';
 
 /** How long a cancelled turn may take to end before the next one starts anyway. */
 const CANCEL_TIMEOUT_MS = 5_000;
+
+/** How often the quota is read at most after turns, as the CLI reads it over the network. */
+const QUOTA_READ_INTERVAL_MS = 60_000;
 
 /** How long Antigravity may take to report a call of a client's tool that it made. */
 const CLIENT_TOOL_REPORT_TIMEOUT_MS = 5_000;
@@ -232,11 +236,17 @@ class AntigravityAccount extends AgentAccountChannel {
 		return { multiple: false, accounts: [this._account], active: DEFAULT_AGENT_ACCOUNT_ID };
 	}
 
-	/** Shows what is known about the account. The plan is kept while it is read again. */
-	describe(label: string | undefined, plan: string | undefined): void {
-		plan ??= label === this._account.label ? this._account.plan : undefined;
-		if (label !== this._account.label || plan !== this._account.plan) {
-			this._account = { id: DEFAULT_AGENT_ACCOUNT_ID, label, plan };
+	get label(): string | undefined {
+		return this._account.label;
+	}
+
+	/** Shows what is known about the account. The quota is kept while it is read again. */
+	describe(label: string | undefined, quota?: IAntigravityQuota): void {
+		const same = label === this._account.label;
+		const plan = quota ? quota.plan : same ? this._account.plan : undefined;
+		const limits = quota ? quota.limits : same ? this._account.limits : undefined;
+		if (!same || plan !== this._account.plan || !equals(limits, this._account.limits)) {
+			this._account = { id: DEFAULT_AGENT_ACCOUNT_ID, label, plan, limits };
 			this._publish();
 		}
 	}
@@ -292,6 +302,8 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	private _clientReady: Promise<AntigravityAcpClient> | undefined;
 	private readonly _account: AntigravityAccount;
 	private readonly _toolServer: AntigravityToolServer;
+	/** When {@link _readQuota} last ran. */
+	private _lastQuotaRead = 0;
 
 	/** The tools of the clients of each chat. Clients can set them before the chat is created. */
 	private readonly _clientTools = new Map<string, ActiveClientToolSet>();
@@ -334,10 +346,10 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	async refreshModels(): Promise<void> {
 		try {
 			const { stdout, email } = await this._listModels();
-			this._account.describe(email, undefined);
+			this._account.describe(email);
 			if (email) {
 				// Not awaited, as the models don't depend on it
-				this._readQuota().then(quota => this._account.describe(email, quota), error => this._logService.warn('[Antigravity] Failed to read the quota', error));
+				this._readQuota(email);
 			}
 			const models = stdout.split(/\r?\n/).map(line => line.split('\t')).filter(columns => columns.length === 2);
 			if (models.length) {
@@ -372,19 +384,20 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		}
 	}
 
-	/** What remains of the account's quota for each group of models, of which the CLI prints a line for each limit. */
-	private async _readQuota(): Promise<string | undefined> {
-		const remaining = new Map<string, number>();
-		for (const line of (await this._runCli('usage')).split(/\r?\n/)) {
-			const [group, , percent] = line.split('\t');
-			const value = /^\d+(?:\.\d+)?%$/.test(percent ?? '') ? parseFloat(percent) : undefined;
-			if (value !== undefined) {
-				const name = group.replace(/ models$/i, '');
-				remaining.set(name, Math.min(value, remaining.get(name) ?? 100));
-			}
+	private _readQuota(email: string): void {
+		this._lastQuotaRead = Date.now();
+		this._runCli('usage').then(
+			output => this._account.describe(email, parseAntigravityQuota(output)),
+			error => this._logService.warn('[Antigravity] Failed to read the quota', error),
+		);
+	}
+
+	/** Reads the quota again, as a turn used some, but not more often than {@link QUOTA_READ_INTERVAL_MS}. */
+	private _readQuotaAfterTurn(): void {
+		const email = this._account.label;
+		if (email && Date.now() - this._lastQuotaRead >= QUOTA_READ_INTERVAL_MS) {
+			this._readQuota(email);
 		}
-		const quota = [...remaining].map(([name, percent]) => localize('antigravity.quota', "{0} {1}% left", name, percent));
-		return quota.length ? quota.join(', ') : undefined;
 	}
 
 	/** The id the CLI has for a model at the effort selected for it. */
@@ -609,6 +622,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			}
 			turn.running = false;
 			this._fire(chat, turn, { type: ActionType.ChatTurnComplete, turnId: turn.id, duration: Date.now() - turn.startTime });
+			this._readQuotaAfterTurn();
 		} catch (error) {
 			await this._releaseEdits(chat, turn);
 			if (turn.cancelled.isSettled) {

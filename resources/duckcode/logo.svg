@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+ <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath>
+ <clipPath id="dc"><path clip-rule="evenodd" d="M330 262 C420 250 520 248 590 270 C720 310 790 420 786 530 C782 640 720 718 640 750 C614 762 598 772 590 794 C582 818 584 846 570 862 C556 878 530 876 526 852 C522 828 534 806 514 786 C506 778 500 776 494 774 C464 762 400 772 340 768 C300 766 286 740 288 700 C292 600 282 420 290 320 C293 284 304 266 330 262 Z M410 380 C480 372 560 380 610 420 C670 468 672 560 620 610 C572 656 490 660 420 650 C400 600 398 440 410 380 Z"/></clipPath>
+ <clipPath id="drop"><path d="M548 880 C560 898 566 908 566 914 A18 18 0 0 1 530 914 C530 908 536 898 548 880 Z"/></clipPath>
+ <filter id="b80" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="80"/></filter>
+ <filter id="b24" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>
+ <filter id="b10" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>
+ <filter id="b4" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+ <radialGradient id="bg" cx="0.5" cy="0.45" r="0.75"><stop offset="0" stop-color="#121419"/><stop offset="1" stop-color="#050607"/></radialGradient>
+ <radialGradient id="body" cx="0.42" cy="0.38" r="0.7"><stop offset="0" stop-color="#6BB8FF"/><stop offset="0.55" stop-color="#2F6BFF"/><stop offset="1" stop-color="#1630B8"/></radialGradient>
+ <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+</defs>
+<g clip-path="url(#sq)">
+ <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+ <g stroke="#1C1F27" stroke-width="3"><path d="M134 100 V924"/><path d="M202 100 V924"/><path d="M270 100 V924"/><path d="M338 100 V924"/><path d="M406 100 V924"/><path d="M474 100 V924"/><path d="M542 100 V924"/><path d="M610 100 V924"/><path d="M678 100 V924"/><path d="M746 100 V924"/><path d="M814 100 V924"/><path d="M882 100 V924"/><path d="M100 134 H924"/><path d="M100 202 H924"/><path d="M100 270 H924"/><path d="M100 338 H924"/><path d="M100 406 H924"/><path d="M100 474 H924"/><path d="M100 542 H924"/><path d="M100 610 H924"/><path d="M100 678 H924"/><path d="M100 746 H924"/><path d="M100 814 H924"/><path d="M100 882 H924"/></g>
+ <g transform="translate(0 -34)">
+ <ellipse cx="540" cy="540" rx="300" ry="280" fill="#2F6BFF" opacity="0.45" filter="url(#b80)"/>
+ <!-- liquid body -->
+ <path d="M330 262 C420 250 520 248 590 270 C720 310 790 420 786 530 C782 640 720 718 640 750 C614 762 598 772 590 794 C582 818 584 846 570 862 C556 878 530 876 526 852 C522 828 534 806 514 786 C506 778 500 776 494 774 C464 762 400 772 340 768 C300 766 286 740 288 700 C292 600 282 420 290 320 C293 284 304 266 330 262 Z M410 380 C480 372 560 380 610 420 C670 468 672 560 620 610 C572 656 490 660 420 650 C400 600 398 440 410 380 Z" fill-rule="evenodd" fill="url(#body)"/>
+ <g clip-path="url(#dc)">
+  <path d="M330 262 C420 250 520 248 590 270 C720 310 790 420 786 530 C782 640 720 718 640 750 C614 762 598 772 590 794 C582 818 584 846 570 862 C556 878 530 876 526 852 C522 828 534 806 514 786 C506 778 500 776 494 774 C464 762 400 772 340 768 C300 766 286 740 288 700 C292 600 282 420 290 320 C293 284 304 266 330 262 Z M410 380 C480 372 560 380 610 420 C670 468 672 560 620 610 C572 656 490 660 420 650 C400 600 398 440 410 380 Z" fill="none" stroke="#0A1670" stroke-width="70" filter="url(#b24)" opacity="0.9"/>
+  <ellipse cx="560" cy="740" rx="200" ry="60" fill="#5EF0FF" opacity="0.75" filter="url(#b24)"/>
+  <ellipse cx="700" cy="560" rx="40" ry="140" fill="#5EF0FF" opacity="0.5" filter="url(#b24)"/>
+  <path d="M410 380 C480 372 560 380 610 420 C670 468 672 560 620 610 C572 656 490 660 420 650 C400 600 398 440 410 380 Z" fill="none" stroke="#7FE7FF" stroke-width="16" filter="url(#b10)" opacity="0.8"/>
+ </g>
+ <!-- droplet -->
+ <path d="M548 880 C560 898 566 908 566 914 A18 18 0 0 1 530 914 C530 908 536 898 548 880 Z" fill="url(#body)"/>
+ <g clip-path="url(#drop)"><path d="M548 880 C560 898 566 908 566 914 A18 18 0 0 1 530 914 C530 908 536 898 548 880 Z" fill="none" stroke="#0A1670" stroke-width="10" filter="url(#b4)"/></g>
+ <circle cx="541" cy="906" r="5" fill="#FFFFFF" opacity="0.9"/>
+ <!-- highlights -->
+ <path d="M336 300 C420 288 520 288 586 306 C650 324 700 360 730 410 C690 380 630 350 560 340 C480 330 400 334 336 340 Z" fill="url(#hl)" opacity="0.85" filter="url(#b4)"/>
+ <path d="M318 360 C314 450 314 560 318 640" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" opacity="0.55" filter="url(#b4)"/>
+ <ellipse cx="372" cy="316" rx="20" ry="11" fill="#FFFFFF"/>
+ <circle cx="748" cy="470" r="9" fill="#FFFFFF" opacity="0.9"/>
+ <path d="M440 640 C500 646 560 640 600 618" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.5"/>
+</g></g></svg>

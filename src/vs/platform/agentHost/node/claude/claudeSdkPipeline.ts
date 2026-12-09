@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKMessage, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentInfo, McpServerStatus, PermissionMode, Query, SDKControlGetUsageResponse, SDKMessage, SDKUserMessage, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IReference, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -18,6 +18,7 @@ import { ISessionDatabase } from '../../common/sessionDataService.js';
 import { ActionType } from '../../common/state/sessionActions.js';
 import { DeferredPromise, RunOnceScheduler } from '../../../../base/common/async.js';
 import { ClaudePromptQueue, IPendingSdkMessage } from './claudePromptQueue.js';
+import { readClaudeUsage } from './claudeUsageLimits.js';
 import { ClaudeSdkMessageRouter } from './claudeSdkMessageRouter.js';
 import type { SubagentRegistry } from './claudeSubagentRegistry.js';
 import type { SessionClientToolsModel } from './clientTools/claudeSessionClientToolsModel.js';
@@ -339,6 +340,11 @@ export class ClaudeSdkPipeline extends Disposable {
 	 * the `--session-id` (the CLI rejects a fresh spawn while `<id>.jsonl`
 	 * still exists, and the dying process would otherwise recreate it).
 	 */
+	/** What the SDK reports of the use of the account, over the live process without waking one. */
+	async readUsage(): Promise<SDKControlGetUsageResponse | undefined> {
+		return this._query && !this._needsRebind ? readClaudeUsage(this._query, this._logService) : undefined;
+	}
+
 	async shutdownAndWait(): Promise<void> {
 		this._abortController.abort();
 		try {

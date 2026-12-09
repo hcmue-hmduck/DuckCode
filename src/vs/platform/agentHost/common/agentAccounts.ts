@@ -16,6 +16,20 @@ export interface IAgentAccount {
 	/** Usually the account's email. Unknown until the account was used. */
 	readonly label?: string;
 	readonly plan?: string;
+	/** The limits on the account's use, as the agent last reported them. */
+	readonly limits?: readonly IAgentUsageLimit[];
+}
+
+/** How much of a limit on an account's use is used. */
+export interface IAgentUsageLimit {
+	/** What the limit is, such as its window. */
+	readonly label: string;
+	/** The models the limit applies to, when it doesn't apply to all. */
+	readonly group?: string;
+	/** From 0 to 100. */
+	readonly usedPercent: number;
+	/** When the limit resets, in milliseconds since the epoch. */
+	readonly resetsAt?: number;
 }
 
 export interface IAgentAccountsInfo {
@@ -61,4 +75,9 @@ export function readAgentAccounts(state: RootState | undefined, agent: string): 
 	}
 	const info = value as Partial<IAgentAccountsInfo>;
 	return Array.isArray(info.accounts) && typeof info.active === 'string' ? info as IAgentAccountsInfo : undefined;
+}
+
+/** The account the agent uses. */
+export function getActiveAgentAccount(info: IAgentAccountsInfo | undefined): IAgentAccount | undefined {
+	return info?.accounts.find(account => account.id === info.active);
 }

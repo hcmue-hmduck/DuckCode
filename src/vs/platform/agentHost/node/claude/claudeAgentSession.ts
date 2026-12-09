@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { McpServerConfig, OnElicitation, Options, PermissionMode, SDKUserMessage, SyncHookJSONOutput, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
+import type { McpServerConfig, OnElicitation, Options, PermissionMode, SDKControlGetUsageResponse, SDKUserMessage, SyncHookJSONOutput, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Sequencer } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
@@ -1069,6 +1069,11 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	 * recreates a fresh session under the same id — the CLI keeps the id
 	 * locked until the old subprocess exits.
 	 */
+	/** What the SDK reports of the use of the subscription, when the live process uses one. */
+	async readUsage(): Promise<SDKControlGetUsageResponse | undefined> {
+		return this._transportKind === 'native' ? this._pipeline?.readUsage() : undefined;
+	}
+
 	async shutdownLiveQuery(): Promise<void> {
 		await this._pipeline?.shutdownAndWait();
 	}

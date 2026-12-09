@@ -718,8 +718,9 @@
 	padding-bottom: var(--vscode-spacing-size80);
 }
 
+/* The blocks that have a margin are named, as explained for the trailing margin of a response below. */
 .interactive-item-container .completed-response-disclosure > :last-child,
-.interactive-item-container .completed-response-disclosure > :last-child.rendered-markdown > :last-child {
+.interactive-item-container .completed-response-disclosure > .rendered-markdown:last-child > :is(p, ul, ol, dl, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, table, img, .code, .rendered-markdown-table-scroll-wrapper):last-child {
 	margin-bottom: 0;
 }
 
@@ -849,9 +850,13 @@
 	padding-bottom: calc(var(--vscode-spacing-size360) + var(--vscode-strokeThickness));
 }
 
-/* Hidden summaries must not keep the preceding content's trailing margin. */
+/*
+ * Hidden summaries must not keep the preceding content's trailing margin.
+ * The blocks that have a margin are named, as a featureless `> :last-child` after `:last-child` restyles
+ * the whole subtree of a block, such as a code block's editor, whenever a streaming response appends another.
+ */
 .interactive-item-container .value > :nth-last-child(1 of :not([hidden])),
-.interactive-item-container .value > .rendered-markdown:last-child > :last-child,
+.interactive-item-container .value > .rendered-markdown:last-child > :is(p, ul, ol, dl, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, table, img, .code, .rendered-markdown-table-scroll-wrapper):last-child,
 .interactive-item-container.interactive-request .value .rendered-markdown > :last-child {
 	margin-bottom: 0px;
 }

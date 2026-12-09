@@ -26,6 +26,8 @@ export class ProtocolLivenessMonitor extends Disposable {
 	private readonly _loadEstimator: ILoadEstimator;
 	private _deferredSince: number | undefined;
 	private _lastReadTime = Date.now();
+	/** Whether both timers run from {@link _lastReadTime}, which they check when they fire. */
+	private _armed = false;
 
 	get lastReadTime(): number { return this._lastReadTime; }
 
@@ -36,7 +38,10 @@ export class ProtocolLivenessMonitor extends Disposable {
 
 	recordInboundTraffic(): void {
 		this._lastReadTime = Date.now();
-		this.reset();
+		// Moving the timers for every message would cost more than checking when they fire
+		if (!this._armed) {
+			this.reset();
+		}
 	}
 
 	reset(): void {
@@ -50,20 +55,41 @@ export class ProtocolLivenessMonitor extends Disposable {
 		this._pingTimer.cancel();
 		this._closeTimer.cancel();
 		this._deferredSince = undefined;
+		this._armed = false;
 	}
 
 	private _armTimers(): void {
+		this._armed = true;
 		this._pingTimer.cancelAndSet(() => this._onPingTimer(), this._options.pingIntervalMs);
 		this._closeTimer.cancelAndSet(() => this._onCloseTimer(), this._options.pingIntervalMs + this._options.timeoutMs);
 	}
 
+	/** Waits for the rest of the silence if traffic came in after the timer was set. */
+	private _waitForSilence(timer: TimeoutTimer, silenceMs: number, onTimer: () => void): boolean {
+		const remainingMs = this._lastReadTime + silenceMs - Date.now();
+		if (remainingMs > 0) {
+			timer.cancelAndSet(onTimer, remainingMs);
+			return true;
+		}
+		return false;
+	}
+
 	private _onPingTimer(): void {
+		if (this._waitForSilence(this._pingTimer, this._options.pingIntervalMs, () => this._onPingTimer())) {
+			return;
+		}
+		// Traffic sets the timers again once the ping is answered
+		this._armed = false;
 		if (this._options.canCheck()) {
 			this._options.onPing();
 		}
 	}
 
 	private _onCloseTimer(): void {
+		if (this._deferredSince === undefined && this._waitForSilence(this._closeTimer, this._options.pingIntervalMs + this._options.timeoutMs, () => this._onCloseTimer())) {
+			return;
+		}
+		this._armed = false;
 		if (!this._options.canCheck() || this._options.canTimeout?.() === false) {
 			return;
 		}

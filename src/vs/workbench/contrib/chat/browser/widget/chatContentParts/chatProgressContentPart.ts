@@ -467,6 +467,8 @@ export class ChatWorkingProgressContentPart extends ChatProgressContentPart impl
 	private readonly workingLogo: ChatWorkingProgressLogo | undefined;
 	private readonly labelTransition: ChatActivityLabelTransition | undefined;
 	private readonly delayedProgressMessageScheduler: RunOnceScheduler | undefined;
+	/** When the response last changed, or the wait was reset, after which {@link delayedProgressMessageScheduler} waits. */
+	private lastResponseActivity = Date.now();
 	private readonly imageGenerationMessageScheduler: RunOnceScheduler | undefined;
 	private readonly workingLabelRotationScheduler: RunOnceScheduler | undefined;
 	private imageGeneration: boolean;
@@ -765,7 +767,11 @@ export class ChatWorkingProgressContentPart extends ChatProgressContentPart impl
 			this.delayedProgressMessageScheduler.cancel();
 			return;
 		}
-		if (reset || (!this.showingDelayedProgressMessage && !this.delayedProgressMessageScheduler.isScheduled())) {
+		// The scheduler waits longer when it runs, as setting it again for every change of a streaming response costs more
+		if (reset) {
+			this.lastResponseActivity = Date.now();
+		}
+		if (!this.showingDelayedProgressMessage && !this.delayedProgressMessageScheduler.isScheduled()) {
 			this.delayedProgressMessageScheduler.schedule();
 		}
 	}
@@ -858,6 +864,11 @@ export class ChatWorkingProgressContentPart extends ChatProgressContentPart impl
 
 	private showDelayedProgress(): void {
 		if (!this.showDelayedProgressMessage || !this.isActive || this.responseComplete) {
+			return;
+		}
+		const remaining = this.lastResponseActivity + DELAYED_PROGRESS_MESSAGE_TIMEOUT_MS - Date.now();
+		if (remaining > 0) {
+			this.delayedProgressMessageScheduler?.schedule(remaining);
 			return;
 		}
 		if (isResponseVM(this.contextElement) && this.contextElement.response.value.some(part =>

@@ -606,3 +606,24 @@
 	opacity: 0.6;
 	padding: 0 2px;
 }
+
+/* Antigravity's arch, which is not among the icons, as on its chat tab */
+.monaco-workbench .statusbar-item[id='antigravity.statusBarEntry'] .codicon-agent::before,
+.agent-usage-tooltip .codex-account-icon.codicon-agent::before {
+	content: '';
+	display: block;
+	width: 14px;
+	height: 14px;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 14C4.5 13 4.6 2 8 2s3.500 11 6.500 12c-2.600.6-3.600-4.500-6.500-4.500S4.100 14.600 1.500 14z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The models that the limits below apply to */
+.agent-usage-tooltip .agent-usage-group {
+	margin: 4px 0 6px;
+	font-size: var(--vscode-fontSize-body2);
+	font-weight: var(--vscode-fontWeight-semiBold);
+	color: var(--vscode-descriptionForeground);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}

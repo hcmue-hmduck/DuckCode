@@ -1,3 +1,5 @@
+<p align="center"><img src="resources/duckcode/logo.svg" width="160" alt="DuckCode"></p>
+
 # DuckCode
 
 DuckCode là bản tùy biến cá nhân của [Visual Studio Code – Open Source](https://github.com/microsoft/vscode) (dựa trên phiên bản 1.150), dùng **Claude, Codex và Antigravity** trong cùng một khung chat. Agent sửa file nào thì thay đổi hiện xanh/đỏ ngay trong editor để bạn chọn **Keep** hoặc **Undo**.
@@ -9,6 +11,7 @@ DuckCode là bản tùy biến cá nhân của [Visual Studio Code – Open Sour
 - **Ba agent, ba biểu tượng trên thanh chat:** mở lên là Antigravity, bấm để đổi; mỗi agent có chat, model và tài khoản riêng.
 - **Inline diff:** xem thay đổi ngay trong file, Keep/Undo từng chỗ hoặc tất cả.
 - **Restore:** rê chuột vào một prompt đã gửi và bấm ↶ để đưa file về trước prompt đó. Diff của prompt liền trước hiện lại, kể cả khi đã Keep. Đổi ý thì bấm **Redo**.
+- **Hạn mức trên thanh trạng thái:** mỗi agent một biểu tượng ở góc phải dưới; rê chuột vào để xem tài khoản, gói và phần trăm đã dùng của từng giới hạn (5 giờ, tuần…) cùng giờ reset.
 - **Hàng chờ:** gửi tiếp khi agent đang chạy, các prompt sẽ lần lượt được xử lý. `Alt+Enter` để chen ngang.
 - **Gọn hơn:** bỏ Copilot Chat, khảo sát, voice, trang chào mừng và các theme ít dùng; có sẵn Tokyo Night và Material Icon Theme. Extension được cài từ [Open VSX](https://open-vsx.org).
 - **Nhẹ hơn khi dùng agent:** tiến trình Claude tự tắt sau 10 phút không dùng, đọc lịch sử Codex tốn ít RAM hơn nhiều.

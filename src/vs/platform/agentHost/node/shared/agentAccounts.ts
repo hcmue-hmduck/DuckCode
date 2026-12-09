@@ -9,11 +9,12 @@ import { homedir } from 'os';
 import { Sequencer } from '../../../../base/common/async.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { equals } from '../../../../base/common/objects.js';
 import { join } from '../../../../base/common/path.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { ILogService } from '../../../log/common/log.js';
-import { AGENT_ACCOUNT_REQUEST_KEY, agentAccountsKey, DEFAULT_AGENT_ACCOUNT_ID, isAgentAccountRequestFor, type IAgentAccount, type IAgentAccountRequest, type IAgentAccountsInfo } from '../../common/agentAccounts.js';
+import { AGENT_ACCOUNT_REQUEST_KEY, agentAccountsKey, DEFAULT_AGENT_ACCOUNT_ID, isAgentAccountRequestFor, type IAgentAccount, type IAgentAccountRequest, type IAgentAccountsInfo, type IAgentUsageLimit } from '../../common/agentAccounts.js';
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
 
 /** How long the user has to sign in, in their browser. */
@@ -144,13 +145,27 @@ export class AgentAccounts extends AgentAccountChannel {
 
 	/** Records what the agent reports about the account that has this directory. */
 	describe(directory: string | undefined, label: string | undefined, plan: string | undefined): void {
-		const index = this._accounts.findIndex(account => (account.id === DEFAULT_AGENT_ACCOUNT_ID ? undefined : this._directoryOf(account.id)) === directory);
+		const index = this._indexOf(directory);
 		const account = this._accounts[index];
 		if (account && label && (account.label !== label || account.plan !== plan)) {
-			this._accounts[index] = { id: account.id, label, plan };
+			this._accounts[index] = { ...account, label, plan };
 			this._write().catch(error => this._logService.warn('[AgentAccounts] Failed to save', error));
 			this._publish();
 		}
+	}
+
+	/** Records the limits on the use of the account that has this directory, which aren't saved. */
+	describeLimits(directory: string | undefined, limits: readonly IAgentUsageLimit[]): void {
+		const index = this._indexOf(directory);
+		const account = this._accounts[index];
+		if (account && !equals(account.limits, limits)) {
+			this._accounts[index] = { ...account, limits };
+			this._publish();
+		}
+	}
+
+	private _indexOf(directory: string | undefined): number {
+		return this._accounts.findIndex(account => (account.id === DEFAULT_AGENT_ACCOUNT_ID ? undefined : this._directoryOf(account.id)) === directory);
 	}
 
 	protected _getAccounts(): Pick<IAgentAccountsInfo, 'multiple' | 'accounts' | 'active'> {
@@ -267,6 +282,6 @@ export class AgentAccounts extends AgentAccountChannel {
 
 	private async _write(): Promise<void> {
 		await promises.mkdir(this._root, { recursive: true, mode: 0o700 });
-		await promises.writeFile(this._file, JSON.stringify({ active: this._active, accounts: this._accounts }, undefined, '\t'), { mode: 0o600 });
+		await promises.writeFile(this._file, JSON.stringify({ active: this._active, accounts: this._accounts.map(account => ({ id: account.id, label: account.label, plan: account.plan })) }, undefined, '\t'), { mode: 0o600 });
 	}
 }

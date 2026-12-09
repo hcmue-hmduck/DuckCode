@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { CCAModel } from '@vscode/copilot-api';
-import type { ModelInfo, OnElicitation, Options, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelInfo, OnElicitation, Options, SDKControlGetUsageResponse, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as fs from 'fs/promises';
 import { homedir } from 'os';
@@ -22,6 +22,7 @@ import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../instantiation/common/instantiation.js';
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
 import { AgentAccounts } from '../shared/agentAccounts.js';
+import { readClaudeUsage, toClaudeUsageLimits } from './claudeUsageLimits.js';
 import { findClaudeExtensionExecutable } from '../shared/extensionExecutable.js';
 import { createAgentModelDescriptionMeta } from '../../common/agentModelSource.js';
 import { ILogService } from '../../../log/common/log.js';
@@ -158,6 +159,9 @@ const SDK_DEFAULT_MODEL_VALUE = 'default';
 
 /** Names the directory in which Claude keeps its account, settings and chats. */
 const CLAUDE_CONFIG_DIRECTORY_VARIABLE = 'CLAUDE_CONFIG_DIR';
+
+/** How often the usage is read at most after turns, as it is read over the network. */
+const USAGE_READ_INTERVAL_MS = 60_000;
 
 /**
  * Whether `m` is the SDK's {@link SDK_DEFAULT_MODEL_VALUE} alias rather than a
@@ -591,6 +595,9 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		entry.addDisposable(session.onDidSessionProgress(signal => {
 			this._onDidChatProgress.fire(signal);
 			this._emitSpawnedChatEvents(signal);
+			if (signal.kind === 'action' && signal.action.type === ActionType.ChatTurnComplete) {
+				this._readUsageAfterTurn(session);
+			}
 		}));
 		entry.addDisposable(session.onDidCustomizationsChange(() => this._onDidCustomizationsChange.fire()));
 		return entry;
@@ -753,6 +760,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	private readonly _sdkSetupChannel: AgentSdkSetupChannel;
 
 	private readonly _accounts: AgentAccounts;
+	/** When {@link _readUsageAfterTurn} last read the usage. */
+	private _lastUsageRead = 0;
 
 	/**
 	 * The fallback transport for a session whose model names no provider (model-less
@@ -1042,10 +1051,11 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		const accountDirectory = this._accounts.directory;
 		const query = await this._sdkService.query({ prompt: neverYieldingPrompt, options });
 		try {
-			const [account, models] = await Promise.all([query.accountInfo(), query.supportedModels()]);
+			const [account, models, usage] = await Promise.all([query.accountInfo(), query.supportedModels(), readClaudeUsage(query, this._logService)]);
 			const setUp = isClaudeAccountSetUp(account);
 			this._nativeAccountSetUp = setUp;
 			this._accounts.describe(accountDirectory, account.email, account.subscriptionType);
+			this._describeUsage(accountDirectory, usage);
 			// Origin only — never the credential itself.
 			this._logService.info(`[Claude] Native account check: setUp=${setUp}, provider=${account.apiProvider ?? 'none'}, tokenSource=${account.tokenSource ?? 'absent'}, apiKeySource=${account.apiKeySource ?? 'absent'}`);
 			if (!setUp) {
@@ -1063,6 +1073,24 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			// belt-and-suspenders teardown for anything `close()` leaves pending.
 			query.close();
 			options.abortController?.abort();
+		}
+	}
+
+	/** Reads again how much of the account's limits is used, as a turn used some, but not more often than {@link USAGE_READ_INTERVAL_MS}. */
+	private _readUsageAfterTurn(session: ClaudeAgentSession): void {
+		const now = Date.now();
+		if (now - this._lastUsageRead < USAGE_READ_INTERVAL_MS) {
+			return;
+		}
+		this._lastUsageRead = now;
+		const accountDirectory = this._accounts.directory;
+		void session.readUsage().then(usage => this._describeUsage(accountDirectory, usage));
+	}
+
+	private _describeUsage(accountDirectory: string | undefined, usage: SDKControlGetUsageResponse | undefined): void {
+		const limits = usage && toClaudeUsageLimits(usage);
+		if (limits) {
+			this._accounts.describeLimits(accountDirectory, limits);
 		}
 	}
 

@@ -1559,8 +1559,11 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		}
 		const contentChanged = this.stickyProgressPart.value?.updateWorkingContent(progress.content, progress.isActive, progress.announce, progress.progressStep, progress.showDelayedProgressMessage, progress.imageGeneration, progress.backgroundActivity);
 		// Rendering, scrolling and layout handle movement when the status itself is unchanged.
-		if (responseChanged || contentChanged) {
+		if (responseChanged) {
 			this.updateStickyProgress();
+		} else if (contentChanged) {
+			// Placing reads layout, so a status that changes as the response streams is placed once per frame
+			this.scheduleStickyProgressUpdate();
 		}
 	}
 
