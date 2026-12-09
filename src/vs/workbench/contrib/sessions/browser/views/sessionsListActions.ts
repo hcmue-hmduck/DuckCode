@@ -2165,7 +2165,13 @@ function createSessionsListActions(): DisposableStore {
 			super({
 				id: 'sessionsViewPane.deleteSession',
 				title: localize2('deleteSession', "Delete..."),
+				icon: Codicon.trash,
 				menu: [{
+					id: Menus.SessionItemToolbar,
+					group: 'navigation',
+					order: 3,
+					when: SessionSupportsDeleteContext,
+				}, {
 					id: SessionItemContextMenuId,
 					group: '4_manage',
 					order: 3,

@@ -9,6 +9,7 @@ import { DeferredPromise } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ILogService } from '../../../log/common/log.js';
+import { getAgentCliEnvironment } from '../shared/agentAccounts.js';
 
 /** A tool call as the Agent Client Protocol reports it; updates carry only what changed. */
 export interface IAcpToolCall {
@@ -39,7 +40,7 @@ export interface IAcpClientDelegate {
 	onPermissionRequest(request: IAcpPermissionRequest): Promise<AcpPermissionOutcome>;
 }
 
-export class AcpError extends Error {
+class AcpError extends Error {
 	constructor(readonly code: number, message: string) {
 		super(message);
 	}
@@ -53,10 +54,11 @@ interface IWireMessage {
 	readonly error?: { readonly code: number; readonly message: string };
 }
 
-/** Environment for the Antigravity CLI, without the variables that make a child process act as part of VS Code. */
-export function getAntigravityEnvironment(): NodeJS.ProcessEnv {
-	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VSCODE_') && !key.startsWith('ELECTRON_')));
-}
+/**
+ * The folder under `~/.gemini` that keeps the conversations. The Antigravity extension of VS Code uses this one rather
+ * than the CLI's own `antigravity-cli`, so both editors share their conversations.
+ */
+const ANTIGRAVITY_APP_DATA_DIR = 'antigravity';
 
 /** Speaks the Agent Client Protocol (JSON-RPC over newline-delimited JSON) with an `agy acp` child process. */
 export class AntigravityAcpClient extends Disposable {
@@ -75,7 +77,7 @@ export class AntigravityAcpClient extends Disposable {
 		@ILogService private readonly _logService: ILogService,
 	) {
 		super();
-		this._child = spawn(executable, ['acp'], { env: getAntigravityEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
+		this._child = spawn(executable, ['acp', '--app-data-dir', ANTIGRAVITY_APP_DATA_DIR], { env: getAgentCliEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
 		const decoder = new StringDecoder('utf8');
 		let buffer = '';
 		this._child.stdout.on('data', (chunk: Buffer) => {

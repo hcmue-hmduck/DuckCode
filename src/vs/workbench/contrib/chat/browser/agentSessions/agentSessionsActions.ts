@@ -924,7 +924,16 @@ export class DeleteAgentSessionAction extends BaseAgentSessionAction {
 		super({
 			id: AGENT_SESSION_DELETE_ACTION_ID,
 			title: localize2('delete', "Delete..."),
+			icon: Codicon.trash,
 			menu: [{
+				id: MenuId.AgentSessionItemToolbar,
+				group: 'navigation',
+				order: 3,
+				when: ContextKeyExpr.or(
+					ChatContextKeys.agentSessionType.isEqualTo(AgentSessionProviders.Local),
+					ChatContextKeyExprs.isAgentHostSessionItem,
+				)
+			}, {
 				id: MenuId.AgentSessionsContext,
 				group: '1_edit',
 				order: 4,

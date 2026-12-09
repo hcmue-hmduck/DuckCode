@@ -19848,13 +19848,7 @@ suite('AgentService (node dispatcher)', () => {
 			agent.addSession('older-than-30-days', now - 30 * day - 1);
 			registerTestAgentProvider(svc, agent);
 
-			const listedByMode: Record<AgentHostExternalSessionsMode, string[]> = {
-				[AgentHostExternalSessionsMode.Recent]: [],
-				[AgentHostExternalSessionsMode.None]: [],
-				[AgentHostExternalSessionsMode.Last30Days]: [],
-				[AgentHostExternalSessionsMode.Last24Hours]: [],
-				[AgentHostExternalSessionsMode.Last7Days]: [],
-			};
+			const listedByMode: Partial<Record<AgentHostExternalSessionsMode, string[]>> = {};
 			const listedByDefault = (await svc.listSessions()).map(session => AgentSession.id(session.session)).sort();
 			let clientSeq = 1;
 			for (const mode of [AgentHostExternalSessionsMode.Recent, AgentHostExternalSessionsMode.None, AgentHostExternalSessionsMode.Last30Days, AgentHostExternalSessionsMode.Last24Hours, AgentHostExternalSessionsMode.Last7Days]) {
@@ -19873,6 +19867,20 @@ suite('AgentService (node dispatcher)', () => {
 					[AgentHostExternalSessionsMode.Last7Days]: ['older-than-24-hours', 'recent', 'within-24-hours', 'within-7-days'],
 				},
 			});
+		});
+
+		testWithExternalSessionClock('shows external sessions of any age when all are shown', async () => {
+			const day = 24 * 60 * 60 * 1000;
+			const now = Date.now();
+			const svc = createExternalSessionService(createPerSessionDataService().service);
+			setExternalSessionsMode(svc, AgentHostExternalSessionsMode.All, 1);
+			const agent = disposables.add(new TimedExternalAgent('copilot'));
+			agent.addSession('recent', now);
+			agent.addSession('older-than-30-days', now - 30 * day - 1);
+			registerTestAgentProvider(svc, agent);
+			await waitForSessionListReconciliation(svc);
+
+			assert.deepStrictEqual((await svc.listSessions()).map(session => AgentSession.id(session.session)).sort(), ['older-than-30-days', 'recent']);
 		});
 
 		testWithExternalSessionClock('clean catalog rows avoid session DB opens in every visibility mode', async () => {

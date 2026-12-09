@@ -700,7 +700,12 @@ export class ClaudeAgent extends Disposable implements IAgent {
 				// A running turn ends with the account it started with; the next one restarts Claude.
 				for (const session of this._allLiveSessions()) {
 					session.markMcpConfigurationDirty();
+					if (session.hasActiveTurn) {
+						this._turnsOfPreviousAccount.add(session);
+					}
 				}
+				// The next turn reads the usage of the new account at once.
+				this._lastUsageRead = 0;
 				await this._startModelRefresh();
 			},
 		}, this._configurationService, this._logService));
@@ -762,6 +767,8 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	private readonly _accounts: AgentAccounts;
 	/** When {@link _readUsageAfterTurn} last read the usage. */
 	private _lastUsageRead = 0;
+	/** Sessions whose running turn started before the account changed, so their Claude still reports the previous account's usage. */
+	private readonly _turnsOfPreviousAccount = new WeakSet<ClaudeAgentSession>();
 
 	/**
 	 * The fallback transport for a session whose model names no provider (model-less
@@ -1078,6 +1085,9 @@ export class ClaudeAgent extends Disposable implements IAgent {
 
 	/** Reads again how much of the account's limits is used, as a turn used some, but not more often than {@link USAGE_READ_INTERVAL_MS}. */
 	private _readUsageAfterTurn(session: ClaudeAgentSession): void {
+		if (this._turnsOfPreviousAccount.delete(session)) {
+			return;
+		}
 		const now = Date.now();
 		if (now - this._lastUsageRead < USAGE_READ_INTERVAL_MS) {
 			return;

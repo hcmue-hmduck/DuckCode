@@ -5,7 +5,7 @@
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { execFile } from 'child_process';
-import { promises } from 'fs';
+import { promises, readFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { promisify } from 'util';
 import { DeferredPromise, raceTimeout, Sequencer, timeout } from '../../../../base/common/async.js';
@@ -15,16 +15,17 @@ import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle
 import { equals } from '../../../../base/common/objects.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { isEqualOrParent } from '../../../../base/common/extpath.js';
-import { basename, join, normalize } from '../../../../base/common/path.js';
-import { isLinux, isWindows } from '../../../../base/common/platform.js';
+import { basename, dirname, join, normalize } from '../../../../base/common/path.js';
+import { isLinux, isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { findExecutable } from '../../../../base/node/processes.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../instantiation/common/instantiation.js';
 import { ILogService } from '../../../log/common/log.js';
-import { AgentPermissionKind, ANTIGRAVITY_AGENT_PROVIDER_ID, resolveAgentChatContext, type AgentChatMigrationResult, type AgentChatOperationContext, type AgentSignal, type IActiveClient, type IAgent, type IAgentChatContext, type IAgentChatDataChange, type IAgentChatMetadata, type IAgentChats, type IAgentCreateChatOptions, type IAgentCreateChatResult, type IAgentDescriptor, type IAgentMaterializeChatEvent, type IAgentModelInfo, type IAgentResolveChatConfigParams } from '../../common/agent.js';
+import { AgentPermissionKind, AgentSession, ANTIGRAVITY_AGENT_PROVIDER_ID, resolveAgentChatContext, type AgentChatMigrationResult, type AgentChatOperationContext, type AgentSignal, type IActiveClient, type IAgent, type IAgentChatContext, type IAgentChatDataChange, type IAgentChatMetadata, type IAgentChats, type IAgentCreateChatOptions, type IAgentCreateChatResult, type IAgentDescriptor, type IAgentDiscoveredChat, type IAgentMaterializeChatEvent, type IAgentModelInfo, type IAgentResolveChatConfigParams } from '../../common/agent.js';
 import { DEFAULT_AGENT_ACCOUNT_ID, type IAgentAccount, type IAgentAccountsInfo } from '../../common/agentAccounts.js';
+import { deriveLegacyDefaultChat } from '../../common/agentHostLegacyDefaultChat.js';
 import { createSchema, platformSessionSchema, schemaProperty, type AutoApproveLevel, type ISchemaProperty, type SessionMode } from '../../common/agentHostSchema.js';
 import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel } from '../../common/reasoningEffort.js';
@@ -37,11 +38,12 @@ import { createErrorResponsePart, ResponsePartKind, ToolCallConfirmationReason, 
 import { ActiveClientToolSet, structuralToolsEqual } from '../activeClientState.js';
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { convertToolCallResult } from '../claude/clientTools/claudeClientToolResult.js';
-import { AgentAccountChannel } from '../shared/agentAccounts.js';
+import { AgentAccountChannel, getAgentCliEnvironment } from '../shared/agentAccounts.js';
 import { parseAntigravityQuota, type IAntigravityQuota } from './antigravityQuota.js';
+import { ANTIGRAVITY_CREDENTIAL, deleteKeychainItem, readKeychainItem, savedAntigravityCredential, writeKeychainItem } from './antigravityCredentials.js';
 import { ClientToolCalls } from '../shared/clientToolCalls.js';
 import { FileEditTracker } from '../shared/fileEditTracker.js';
-import { AntigravityAcpClient, getAntigravityEnvironment, type AcpPermissionOutcome, type IAcpPermissionRequest, type IAcpSessionUpdate, type IAcpToolCall } from './antigravityAcpClient.js';
+import { AntigravityAcpClient, type AcpPermissionOutcome, type IAcpPermissionRequest, type IAcpSessionUpdate, type IAcpToolCall } from './antigravityAcpClient.js';
 import { AntigravityToolServer, isClientToolServerName } from './antigravityToolServer.js';
 
 /** The session database key of a chat's finished turns. */
@@ -152,6 +154,14 @@ interface IProviderData {
 	readonly model?: ModelSelection;
 }
 
+/** A conversation the Antigravity CLI keeps, as `session/list` lists it. */
+interface IListedSession {
+	readonly sessionId: string;
+	readonly cwd?: string;
+	readonly title?: string;
+	readonly updatedAt?: string;
+}
+
 interface IToolCall {
 	info: IAcpToolCall;
 	/** Files the call edits, and when their content before the edit has been read. */
@@ -216,9 +226,16 @@ class AntigravityChat extends Disposable {
 }
 
 /** Signs in to another Google account, which replaces the one the CLI is signed in to, as it keeps only one. */
+/**
+ * The accounts of Antigravity. Its CLI is signed in to one account at a time. On macOS, where that sign-in is an item of
+ * the keychain, the sign-ins of the other accounts are kept next to it, so that each can be used again without signing in.
+ */
 class AntigravityAccount extends AgentAccountChannel {
 
-	private _account: IAgentAccount = { id: DEFAULT_AGENT_ACCOUNT_ID };
+	private readonly _file = join(homedir(), '.vscode-agent-accounts', ANTIGRAVITY_AGENT_PROVIDER_ID, 'accounts.json');
+	private readonly _multiple = isMacintosh;
+	private readonly _accounts: IAgentAccount[];
+	private _active: string;
 
 	constructor(
 		private readonly _checkCanChange: () => void,
@@ -229,38 +246,82 @@ class AntigravityAccount extends AgentAccountChannel {
 		@ILogService logService: ILogService,
 	) {
 		super(ANTIGRAVITY_AGENT_PROVIDER_ID, configurationService, logService);
+		const stored = this._multiple ? this._read() : undefined;
+		this._accounts = [{ id: DEFAULT_AGENT_ACCOUNT_ID }];
+		for (const account of stored?.accounts ?? []) {
+			if (account.id === DEFAULT_AGENT_ACCOUNT_ID) {
+				this._accounts[0] = account;
+			} else {
+				this._accounts.push(account);
+			}
+		}
+		this._active = this._accounts.some(account => account.id === stored?.active) ? stored!.active : DEFAULT_AGENT_ACCOUNT_ID;
 		this._publish();
 	}
 
 	protected _getAccounts(): Pick<IAgentAccountsInfo, 'multiple' | 'accounts' | 'active'> {
-		return { multiple: false, accounts: [this._account], active: DEFAULT_AGENT_ACCOUNT_ID };
+		return { multiple: this._multiple, accounts: [...this._accounts], active: this._active };
+	}
+
+	private get _index(): number {
+		return this._accounts.findIndex(account => account.id === this._active);
 	}
 
 	get label(): string | undefined {
-		return this._account.label;
+		return this._accounts[this._index].label;
 	}
 
-	/** Shows what is known about the account. The quota is kept while it is read again. */
+	/** Shows what is known about the account in use. The quota is kept while it is read again. */
 	describe(label: string | undefined, quota?: IAntigravityQuota): void {
-		const same = label === this._account.label;
-		const plan = quota ? quota.plan : same ? this._account.plan : undefined;
-		const limits = quota ? quota.limits : same ? this._account.limits : undefined;
-		if (!same || plan !== this._account.plan || !equals(limits, this._account.limits)) {
-			this._account = { id: DEFAULT_AGENT_ACCOUNT_ID, label, plan, limits };
-			this._publish();
+		const account = this._accounts[this._index];
+		const same = label === account.label;
+		const plan = quota ? quota.plan : same ? account.plan : undefined;
+		const limits = quota ? quota.limits : same ? account.limits : undefined;
+		if (same && plan === account.plan && equals(limits, account.limits)) {
+			return;
 		}
+		this._accounts[this._index] = { id: account.id, label, plan, limits };
+		// Signing in again to an account that was kept replaces it
+		const duplicate = label ? this._accounts.findIndex(other => other.id !== account.id && other.id !== DEFAULT_AGENT_ACCOUNT_ID && other.label === label) : -1;
+		if (duplicate !== -1) {
+			const [removed] = this._accounts.splice(duplicate, 1);
+			deleteKeychainItem(savedAntigravityCredential(removed.id)).catch(error => this._logService.warn('[Antigravity] Failed to forget an account', error));
+		}
+		if (!same || plan !== account.plan || duplicate !== -1) {
+			this._write().catch(error => this._logService.warn('[Antigravity] Failed to save the accounts', error));
+		}
+		this._publish();
 	}
 
 	protected async _signIn(): Promise<void> {
 		this._checkCanChange();
+		if (this._multiple) {
+			// Keeps the account in use, without signing out of it, which would end its sign-in for good
+			await this._saveCredential();
+			await deleteKeychainItem(ANTIGRAVITY_CREDENTIAL);
+			this._stopClient();
+		}
 		const client = await this._getClient();
-		// Signing out again fails when an earlier sign-in was not completed.
-		await client.request('logout', {}).catch(error => this._logService.warn('[Antigravity] Failed to sign out', error));
 		try {
+			if (!this._multiple) {
+				// Signing out again fails when an earlier sign-in was not completed.
+				await client.request('logout', {}).catch(error => this._logService.warn('[Antigravity] Failed to sign out', error));
+			}
 			await client.request('authenticate', { methodId: 'oauth-personal' });
+		} catch (error) {
+			if (this._multiple) {
+				await this._restoreCredential(this._active).catch(restoreError => this._logService.warn('[Antigravity] Failed to keep using the account', restoreError));
+			}
+			throw error;
 		} finally {
 			// The sessions load again in a process that starts with the new account.
 			this._stopClient();
+		}
+		if (this._multiple) {
+			const id = generateUuid();
+			this._accounts.push({ id });
+			this._active = id;
+			await this._write();
 		}
 		await this._refreshModels();
 	}
@@ -269,8 +330,74 @@ class AntigravityAccount extends AgentAccountChannel {
 		this._stopClient();
 	}
 
-	protected async _use(): Promise<void> { }
-	protected async _remove(): Promise<void> { }
+	protected async _use(id: string): Promise<void> {
+		if (id === this._active) {
+			return;
+		}
+		if (!this._accounts.some(account => account.id === id)) {
+			throw new Error(localize('antigravity.unknownAccount', "This account is no longer available."));
+		}
+		this._checkCanChange();
+		await this._saveCredential();
+		if (!await this._restoreCredential(id)) {
+			throw new Error(localize('antigravity.accountSignedOut', "This account is signed out. Remove it, then sign in to it again."));
+		}
+		this._active = id;
+		await this._write();
+		this._stopClient();
+		await this._refreshModels();
+	}
+
+	protected async _remove(id: string): Promise<void> {
+		const index = this._accounts.findIndex(account => account.id === id);
+		if (index === -1 || id === DEFAULT_AGENT_ACCOUNT_ID) {
+			return;
+		}
+		if (id === this._active) {
+			await this._use(DEFAULT_AGENT_ACCOUNT_ID);
+		}
+		await deleteKeychainItem(savedAntigravityCredential(id));
+		this._accounts.splice(this._accounts.findIndex(account => account.id === id), 1);
+		await this._write();
+	}
+
+	/** Keeps the sign-in of the account in use, which the CLI may have renewed. */
+	private async _saveCredential(): Promise<void> {
+		const secret = await readKeychainItem(ANTIGRAVITY_CREDENTIAL);
+		if (secret !== undefined) {
+			await writeKeychainItem(savedAntigravityCredential(this._active), secret);
+		}
+	}
+
+	/** Signs the CLI in to an account that was kept. Returns whether it was. */
+	private async _restoreCredential(id: string): Promise<boolean> {
+		const secret = await readKeychainItem(savedAntigravityCredential(id));
+		if (secret !== undefined) {
+			await writeKeychainItem(ANTIGRAVITY_CREDENTIAL, secret);
+		}
+		return secret !== undefined;
+	}
+
+	private _read(): { readonly active: string; readonly accounts: readonly IAgentAccount[] } | undefined {
+		try {
+			// A tiny file, read once, before the agent starts: it must not run with another account meanwhile.
+			// eslint-disable-next-line local/code-no-sync-fs
+			const { active, accounts } = JSON.parse(readFileSync(this._file, 'utf8'));
+			if (typeof active === 'string' && Array.isArray(accounts)) {
+				return { active, accounts: accounts.filter(account => typeof account?.id === 'string' && /^[\w-]+$/.test(account.id)) };
+			}
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				this._logService.warn('[Antigravity] Ignoring invalid accounts', error);
+			}
+		}
+		return undefined;
+	}
+
+	private async _write(): Promise<void> {
+		await promises.mkdir(dirname(this._file), { recursive: true, mode: 0o700 });
+		await promises.writeFile(this._file, JSON.stringify({ active: this._active, accounts: this._accounts.map(account => ({ id: account.id, label: account.label, plan: account.plan })) }, undefined, '\t'), { mode: 0o600 });
+	}
 }
 
 /**
@@ -294,7 +421,12 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	private readonly _onDidChangeChatData = this._register(new Emitter<IAgentChatDataChange>());
 	readonly onDidChangeChatData = this._onDidChangeChatData.event;
 	readonly onDidSpawnChat = Event.None;
-	readonly onDidDiscoverChats = Event.None;
+	private readonly _onDidDiscoverChats = this._register(new Emitter<readonly IAgentDiscoveredChat[]>());
+	readonly onDidDiscoverChats = this._onDidDiscoverChats.event;
+	/** The conversations the CLI keeps, by session id. Listed once per process. */
+	private _listedSessions: Promise<ReadonlyMap<string, IListedSession>> | undefined;
+	/** The updates of the conversations being replayed, by session id. */
+	private readonly _replays = new Map<string, IAcpSessionUpdate[]>();
 
 	private readonly _chats = new Map<string, AntigravityChat>();
 	private readonly _permissions = new Map<string, { readonly chat: AntigravityChat; readonly answer: DeferredPromise<boolean | undefined> }>();
@@ -368,7 +500,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 
 	/** Runs a command of the CLI that prints its result. */
 	private async _runCli(...args: string[]): Promise<string> {
-		return (await promisify(execFile)(this._executable, args, { env: getAntigravityEnvironment(), timeout: 60_000 })).stdout;
+		return (await promisify(execFile)(this._executable, args, { env: getAgentCliEnvironment(), timeout: 60_000 })).stdout;
 	}
 
 	/** Lists the models. The CLI tells the account it used for that only in its log. */
@@ -387,7 +519,12 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	private _readQuota(email: string): void {
 		this._lastQuotaRead = Date.now();
 		this._runCli('usage').then(
-			output => this._account.describe(email, parseAntigravityQuota(output)),
+			output => {
+				// The account may have changed while the quota was read.
+				if (this._account.label === email) {
+					this._account.describe(email, parseAntigravityQuota(output));
+				}
+			},
 			error => this._logService.warn('[Antigravity] Failed to read the quota', error),
 		);
 	}
@@ -445,6 +582,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			chat.data = { ...chat.data, workingDirectories: directories.map(directory => directory.toString()) };
 		} else {
 			const { sessionId } = await client.request<{ sessionId: string }>('session/new', params);
+			await this._recordOwnedSession(sessionId);
 			const truncated = chat.data;
 			chat.data = { sessionId, startTime: truncated?.startTime ?? chat.startTime, modifiedTime: Date.now(), workingDirectories: directories.map(directory => directory.toString()), model: chat.model, title: chat.title };
 			if (truncated) {
@@ -481,7 +619,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			this._saveData(entry);
 		},
 		changeAgent: async () => { },
-		getMessages: (chat, context) => this._readTurns(resolveAgentChatContext(context, chat).resource),
+		getMessages: (chat, context) => this._getMessages(chat, context),
 	};
 
 	private _getOrCreateChat(chat: URI, context: AgentChatOperationContext): AntigravityChat {
@@ -723,9 +861,13 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		}
 	}
 
-	async getChatMetadata(chat: URI, _context: URI | IAgentChatContext, providerData?: string): Promise<IAgentChatMetadata | undefined> {
+	async getChatMetadata(chat: URI, context: URI | IAgentChatContext, providerData?: string): Promise<IAgentChatMetadata | undefined> {
 		const data = this._chats.get(chat.toString())?.data ?? this._parseData(providerData);
-		return data && {
+		if (!data) {
+			const listed = (await this._getListedSessions()).get(AgentSession.id(resolveAgentChatContext(context, chat).owner.get()));
+			return listed && toChatMetadata(chat, listed);
+		}
+		return {
 			chat,
 			startTime: data.startTime,
 			modifiedTime: data.modifiedTime,
@@ -744,6 +886,11 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	}
 
 	private _onSessionUpdate(sessionId: string, update: IAcpSessionUpdate): void {
+		const replay = this._replays.get(sessionId);
+		if (replay) {
+			replay.push(update);
+			return;
+		}
 		const chat = this._findChat(sessionId);
 		const turn = chat?.runningTurn;
 		if (!chat || !turn || turn.cancelled.isSettled) {
@@ -1039,6 +1186,130 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		return [];
 	}
 
+	// #region Conversations made outside this host
+
+	/** Each call lists the conversations again, as the host asks again when it shows more of them. */
+	startChatDiscovery(): Promise<void> {
+		this._listedSessions = undefined;
+		return this._discoverChats().catch(error => this._logService.warn('[Antigravity] Failed to list the conversations of the CLI', error));
+	}
+
+	/** Offers the CLI's conversations, made in Antigravity or its CLI, except the ones chats of this host continue. */
+	private async _discoverChats(): Promise<void> {
+		const [listed, owned] = await Promise.all([this._getListedSessions(), this._readOwnedSessions()]);
+		const chats: IAgentDiscoveredChat[] = [];
+		for (const session of listed.values()) {
+			if (owned.has(session.sessionId)) {
+				continue;
+			}
+			const uri = AgentSession.uri(this.id, session.sessionId);
+			chats.push({ ...toChatMetadata(URI.parse(deriveLegacyDefaultChat(uri)), session), session: uri, external: true });
+		}
+		this._logService.info(`[Antigravity] Found ${chats.length} conversation(s) made outside DuckCode`);
+		if (chats.length) {
+			this._onDidDiscoverChats.fire(chats);
+		}
+	}
+
+	private _getListedSessions(): Promise<ReadonlyMap<string, IListedSession>> {
+		if (!this._listedSessions) {
+			const listing = this._listedSessions = this._listSessions();
+			listing.catch(() => {
+				if (this._listedSessions === listing) {
+					this._listedSessions = undefined;
+				}
+			});
+		}
+		return this._listedSessions;
+	}
+
+	private async _listSessions(): Promise<ReadonlyMap<string, IListedSession>> {
+		const client = await this._getClient();
+		const sessions = new Map<string, IListedSession>();
+		let cursor: string | undefined;
+		do {
+			const page = await client.request<{ readonly sessions?: readonly IListedSession[]; readonly nextCursor?: string }>('session/list', cursor ? { cursor } : {});
+			for (const session of page.sessions ?? []) {
+				sessions.set(session.sessionId, session);
+			}
+			cursor = page.nextCursor;
+		} while (cursor);
+		return sessions;
+	}
+
+	/**
+	 * The turns of a chat. A conversation made outside this host has none stored yet: it is replayed from the CLI
+	 * the first time, stored, and continued from then on like a chat of this host.
+	 */
+	private async _getMessages(resource: URI, context: AgentChatOperationContext): Promise<readonly Turn[]> {
+		const resolved = resolveAgentChatContext(context, resource);
+		const turns = await this._readTurns(resolved.resource);
+		if (turns.length || this._chats.get(resource.toString())?.data) {
+			return turns;
+		}
+		const listed = (await this._getListedSessions().catch(() => undefined))?.get(AgentSession.id(resolved.owner.get()));
+		if (!listed) {
+			return turns;
+		}
+		const chat = this._getOrCreateChat(resource, context);
+		return chat.sends.queue(async () => {
+			const stored = await this._readTurns(resolved.resource);
+			if (stored.length || chat.data) {
+				return stored;
+			}
+			const replayed = await this._replay(listed);
+			const database = this._sessionDataService.openDatabase(resolved.resource);
+			try {
+				await database.object.updateMetadata(TURNS_METADATA_KEY, () => JSON.stringify(replayed));
+			} finally {
+				database.dispose();
+			}
+			const time = toTime(listed);
+			chat.title ??= listed.title;
+			chat.data = { sessionId: listed.sessionId, startTime: time, modifiedTime: time, workingDirectories: listed.cwd ? [URI.file(listed.cwd).toString()] : [], title: chat.title, model: chat.model };
+			this._saveData(chat);
+			return replayed;
+		});
+	}
+
+	/** Loads a conversation into the CLI, which sends its history as updates, and turns them into turns. */
+	private async _replay(session: IListedSession): Promise<readonly Turn[]> {
+		const client = await this._getClient();
+		const updates: IAcpSessionUpdate[] = [];
+		this._replays.set(session.sessionId, updates);
+		try {
+			await client.request('session/load', { sessionId: session.sessionId, cwd: session.cwd ?? homedir(), mcpServers: [] });
+		} finally {
+			this._replays.delete(session.sessionId);
+		}
+		return toTurns(updates, session.updatedAt ?? new Date().toISOString());
+	}
+
+	private _ownedSessionsFile(): string {
+		return join(dirname(this._sessionDataService.getSessionDataDirById(this.id).fsPath), 'antigravity-sessions.json');
+	}
+
+	private async _readOwnedSessions(): Promise<Set<string>> {
+		try {
+			return new Set(JSON.parse(await promises.readFile(this._ownedSessionsFile(), 'utf8')) as string[]);
+		} catch {
+			return new Set();
+		}
+	}
+
+	/** Remembers a conversation a chat of this host made, so that it is not offered again as one made elsewhere. */
+	private async _recordOwnedSession(sessionId: string): Promise<void> {
+		try {
+			const owned = await this._readOwnedSessions();
+			owned.add(sessionId);
+			await promises.writeFile(this._ownedSessionsFile(), JSON.stringify([...owned]));
+		} catch (error) {
+			this._logService.warn('[Antigravity] Failed to record the session of a chat', error);
+		}
+	}
+
+	// #endregion
+
 	getProtectedResources(): ProtectedResourceMetadata[] {
 		// The CLI signs in by itself.
 		return [];
@@ -1065,6 +1336,110 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		this._disposeChats();
 		super.dispose();
 	}
+}
+
+/** When a conversation was last updated. The CLI reports the zero time for some, which the catalog rejects, being before 1970. */
+function toTime(session: IListedSession): number {
+	const time = session.updatedAt ? Math.floor(Date.parse(session.updatedAt)) : NaN;
+	return time > 0 ? time : Date.now();
+}
+
+function toChatMetadata(chat: URI, session: IListedSession): IAgentChatMetadata {
+	const time = toTime(session);
+	return { chat, startTime: time, modifiedTime: time, summary: session.title, workingDirectories: session.cwd ? [URI.file(session.cwd)] : undefined };
+}
+
+/** The turns of a replayed conversation: each prompt starts one, and what the agent sent until the next is its response. */
+function toTurns(updates: readonly IAcpSessionUpdate[], time: string): Turn[] {
+	const turns: Turn[] = [];
+	// A tool call is first the id of the call, replaced by its last state when the turn is finished
+	let turn: { readonly id: string; prompt: string; readonly parts: (ResponsePart | string)[]; readonly calls: Map<string, IAcpToolCall> } | undefined;
+	let prompting = false;
+	const finish = () => {
+		if (turn) {
+			const calls = turn.calls;
+			turns.push({
+				id: turn.id,
+				startedAt: time,
+				duration: 0,
+				message: { text: turn.prompt, origin: { kind: MessageKind.User } },
+				responseParts: turn.parts.map(part => typeof part === 'string' ? toToolCallPart(calls.get(part)!) : part),
+				usage: undefined,
+				state: TurnState.Complete,
+			});
+		}
+	};
+	for (const update of updates) {
+		const content = (update as { readonly content?: unknown }).content as { readonly type?: string; readonly text?: string } | undefined;
+		if (update.sessionUpdate === 'user_message_chunk') {
+			if (!prompting) {
+				finish();
+				turn = { id: generateUuid(), prompt: '', parts: [], calls: new Map() };
+				prompting = true;
+			}
+			// What follows the first text is context the editor sent along with the prompt.
+			if (turn && !turn.prompt && content?.type === 'text' && content.text) {
+				turn.prompt = content.text;
+			}
+			continue;
+		}
+		prompting = false;
+		if (!turn) {
+			continue;
+		}
+		switch (update.sessionUpdate) {
+			case 'agent_message_chunk':
+			case 'agent_thought_chunk': {
+				if (content?.type === 'text' && content.text) {
+					const kind = update.sessionUpdate === 'agent_message_chunk' ? ResponsePartKind.Markdown : ResponsePartKind.Reasoning;
+					const last = turn.parts.at(-1);
+					if (typeof last === 'object' && last.kind === kind) {
+						last.content += content.text;
+					} else {
+						turn.parts.push({ kind, id: generateUuid(), content: content.text });
+					}
+				}
+				break;
+			}
+			case 'tool_call':
+			case 'tool_call_update': {
+				if (!update.toolCallId) {
+					break;
+				}
+				const known = turn.calls.get(update.toolCallId);
+				const call: IAcpToolCall = { ...known, ...update, toolCallId: update.toolCallId };
+				turn.calls.set(update.toolCallId, call);
+				if (!known) {
+					turn.parts.push(update.toolCallId);
+				}
+				break;
+			}
+		}
+	}
+	finish();
+	return turns;
+}
+
+function toToolCallPart(info: IAcpToolCall): ResponsePart {
+	const success = info.status !== 'failed';
+	const text = (info.content ?? []).map(item => item.type === 'content' ? item.content?.text ?? '' : '').join('\n').slice(0, MAX_TOOL_OUTPUT_LENGTH);
+	return {
+		kind: ResponsePartKind.ToolCall,
+		toolCall: {
+			status: ToolCallStatus.Completed,
+			toolCallId: info.toolCallId,
+			toolName: getToolName(info),
+			displayName: getDisplayName(info),
+			invocationMessage: getDisplayName(info),
+			toolInput: getToolInput(info),
+			confirmed: ToolCallConfirmationReason.NotNeeded,
+			_meta: getToolMeta(info),
+			success,
+			pastTenseMessage: getDisplayName(info),
+			content: text ? [{ type: ToolResultContentType.Text, text }] : [],
+			...(success ? {} : { error: { message: text || localize('antigravity.toolFailed', "The tool did not complete.") } }),
+		},
+	};
 }
 
 /** The call of a client's tool in a call of Antigravity's tool that calls tools over MCP. */

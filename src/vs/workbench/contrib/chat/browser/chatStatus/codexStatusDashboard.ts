@@ -13,11 +13,13 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { language } from '../../../../../base/common/platform.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { localize } from '../../../../../nls.js';
+import { CODEX_AGENT_PROVIDER_ID } from '../../../../../platform/agentHost/common/agent.js';
 import type { ICodexAccountInfo, ICodexAccountRateLimitInfo } from '../../../../../platform/agentHost/common/codexAccount.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IHoverService, nativeHoverDelegate } from '../../../../../platform/hover/browser/hover.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
 import { getCodexAccountPlanName, ICodexAccountService } from '../../../../services/agentHost/browser/codexAccountService.js';
+import { SWITCH_AGENT_ACCOUNT_COMMAND_ID } from '../actions/chatAgentAccountActions.js';
 import { AICustomizationManagementCommands } from '../aiCustomization/aiCustomizationManagement.js';
 import { AICustomizationManagementSection } from '../../common/aiCustomizationWorkspaceService.js';
 import { SessionType } from '../../common/chatSessionsService.js';
@@ -96,6 +98,15 @@ export class CodexStatusDashboard extends DomWidget {
 		this.contentStore.add(this.hoverService.setupDelayedHover(planElement, { content: planName }));
 
 		const toolbar = this.contentStore.add(new ActionBar(header, { hoverDelegate: nativeHoverDelegate }));
+		toolbar.push(toAction({
+			id: 'codex.switchAccount',
+			label: localize('switchCodexAccount', "Switch Codex Account"),
+			class: ThemeIcon.asClassName(Codicon.account),
+			run: () => {
+				this.hoverService.hideHover(true);
+				return this.commandService.executeCommand(SWITCH_AGENT_ACCOUNT_COMMAND_ID, CODEX_AGENT_PROVIDER_ID);
+			},
+		}), { icon: true, label: false });
 		toolbar.push(toAction({
 			id: 'codex.openAgentCustomizations',
 			label: localize('openCodexAgentCustomizations', "Agent Customizations for Codex"),

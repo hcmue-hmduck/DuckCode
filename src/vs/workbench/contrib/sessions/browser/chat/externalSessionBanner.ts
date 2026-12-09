@@ -54,6 +54,8 @@ export function shouldConfirmExternalSessionVisibilityChange(mode: ChatExternalS
 			return updatedAt.getTime() < now - 7 * DAY;
 		case ChatExternalSessionsMode.Last30Days:
 			return updatedAt.getTime() < now - 30 * DAY;
+		case ChatExternalSessionsMode.All:
+			return false;
 	}
 }
 
@@ -283,6 +285,13 @@ export class ExternalSessionBanner extends Disposable {
 				item: {
 					text: localize('externalSessionBanner.select.last30Days', "Last 30 Days"),
 					description: localize('externalSessionBanner.select.last30Days.description', "Show external sessions updated in the last 30 days."),
+				},
+			},
+			{
+				mode: ChatExternalSessionsMode.All,
+				item: {
+					text: localize('externalSessionBanner.select.all', "All"),
+					description: localize('externalSessionBanner.select.all.description', "Show all external sessions, however long ago they were updated."),
 				},
 			},
 		];

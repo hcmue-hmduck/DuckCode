@@ -121,6 +121,7 @@ export const enum ChatExternalSessionsMode {
 	Last24Hours = 'last24Hours',
 	Last7Days = 'last7Days',
 	Last30Days = 'last30Days',
+	All = 'all',
 }
 
 /** Edit paths whose executable side effects require confirmation regardless of user configuration. */

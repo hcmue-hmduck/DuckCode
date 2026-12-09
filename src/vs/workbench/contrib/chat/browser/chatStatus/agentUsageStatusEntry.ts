@@ -28,6 +28,7 @@ import { IWorkbenchContribution } from '../../../../common/contributions.js';
 import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, ShowTooltipCommand, StatusbarAlignment, StatusbarEntryKind } from '../../../../services/statusbar/browser/statusbar.js';
 import { AICustomizationManagementSection } from '../../common/aiCustomizationWorkspaceService.js';
 import { SessionType } from '../../common/chatSessionsService.js';
+import { SWITCH_AGENT_ACCOUNT_COMMAND_ID } from '../actions/chatAgentAccountActions.js';
 import { AICustomizationManagementCommands } from '../aiCustomization/aiCustomizationManagement.js';
 import { CODEX_STATUS_BAR_ENTRY_ID } from './codexStatusEntry.js';
 
@@ -176,6 +177,15 @@ class AgentUsageDashboard extends Disposable {
 		}
 
 		const toolbar = this.contentStore.add(new ActionBar(header, { hoverDelegate: nativeHoverDelegate }));
+		toolbar.push(toAction({
+			id: `${this.agent.entryId}.switchAccount`,
+			label: localize('agentUsage.switchAccount', "Switch {0} Account", this.agent.name),
+			class: ThemeIcon.asClassName(Codicon.account),
+			run: () => {
+				this.hoverService.hideHover(true);
+				return this.commandService.executeCommand(SWITCH_AGENT_ACCOUNT_COMMAND_ID, this.agent.provider);
+			},
+		}), { icon: true, label: false });
 		toolbar.push(toAction({
 			id: `${this.agent.entryId}.openAgentCustomizations`,
 			label: localize('agentUsage.openCustomizations', "Agent Customizations for {0}", this.agent.name),

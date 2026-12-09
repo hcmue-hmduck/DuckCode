@@ -29,6 +29,9 @@ import { getAgentSessionProviderName } from '../agentSessions/agentSessions.js';
 import { ChatViewId, IChatWidgetService, isIChatViewViewContext } from '../chat.js';
 import { CHAT_CATEGORY } from './chatActions.js';
 
+/** Switches the account of the agent that the argument names, a provider id, or of the chat view's selected tab. */
+export const SWITCH_AGENT_ACCOUNT_COMMAND_ID = 'workbench.action.chat.switchAgentAccount';
+
 /** The agents that can change their account, by session type. */
 const AGENTS: ReadonlyMap<string, string> = new Map<string, string>([
 	[SessionType.AgentHostClaude, CLAUDE_AGENT_PROVIDER_ID],
@@ -48,9 +51,11 @@ const removeButton: IQuickInputButton = {
 
 class SwitchAgentAccountAction extends Action2 {
 
+	static readonly ID = SWITCH_AGENT_ACCOUNT_COMMAND_ID;
+
 	constructor() {
 		super({
-			id: 'workbench.action.chat.switchAgentAccount',
+			id: SwitchAgentAccountAction.ID,
 			title: localize2('agentAccount.switch', "Switch Agent Account..."),
 			category: CHAT_CATEGORY,
 			icon: Codicon.account,
@@ -65,7 +70,8 @@ class SwitchAgentAccountAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
+	/** @param provider The agent whose account to switch. By default, that of the chat view's selected tab. */
+	override async run(accessor: ServicesAccessor, provider?: string): Promise<void> {
 		const agentHostService = accessor.get(IAgentHostService);
 		const dialogService = accessor.get(IDialogService);
 		const notificationService = accessor.get(INotificationService);
@@ -73,9 +79,14 @@ class SwitchAgentAccountAction extends Action2 {
 		const quickInputService = accessor.get(IQuickInputService);
 		const widgets = accessor.get(IChatWidgetService).getAllWidgets();
 
-		// The agent of the chat view's selected tab
-		const widget = widgets.find(widget => isIChatViewViewContext(widget.viewContext) && widget.viewContext.viewId === ChatViewId);
-		const sessionType = widget?.viewModel && getChatSessionType(widget.viewModel.sessionResource);
+		let sessionType: string | undefined;
+		if (typeof provider === 'string') {
+			sessionType = [...AGENTS].find(([, agent]) => agent === provider)?.[0];
+		} else {
+			// The agent of the chat view's selected tab
+			const widget = widgets.find(widget => isIChatViewViewContext(widget.viewContext) && widget.viewContext.viewId === ChatViewId);
+			sessionType = widget?.viewModel && getChatSessionType(widget.viewModel.sessionResource);
+		}
 		const agent = sessionType && AGENTS.get(sessionType);
 		const getInfo = () => {
 			const state = agentHostService.rootState.value;

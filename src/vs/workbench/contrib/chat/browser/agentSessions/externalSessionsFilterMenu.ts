@@ -18,6 +18,7 @@ const externalSessionOptions = [
 	{ mode: ChatExternalSessionsMode.Last24Hours, title: localize2('agentSessions.filter.external.last24Hours', "Last 24 Hours") },
 	{ mode: ChatExternalSessionsMode.Last7Days, title: localize2('agentSessions.filter.external.last7Days', "Last 7 Days") },
 	{ mode: ChatExternalSessionsMode.Last30Days, title: localize2('agentSessions.filter.external.last30Days', "Last 30 Days") },
+	{ mode: ChatExternalSessionsMode.All, title: localize2('agentSessions.filter.external.all', "All") },
 ] as const;
 
 export function registerExternalSessionsFilterMenu(parentMenuId: MenuId, submenuId: MenuId, group: string, showSelectedValue = false, title = localize2('agentSessions.filter.external', "External")): IDisposable {

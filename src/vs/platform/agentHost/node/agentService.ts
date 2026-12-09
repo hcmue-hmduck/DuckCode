@@ -1707,6 +1707,12 @@ export class AgentService extends Disposable implements IAgentService {
 					for (const provider of this._providerService.getProviders()) {
 						this._startChatDiscovery(provider, 'external sessions were enabled');
 					}
+				} else if (this._startupSettled.isOpen() && nextMode === AgentHostExternalSessionsMode.All) {
+					// Discovery skipped the sessions it found too old; it finds them again now that they are shown.
+					for (const provider of this._providerService.getProviders()) {
+						this._startedChatDiscoveryProviders.delete(provider.id);
+						this._startChatDiscovery(provider, 'all external sessions are shown');
+					}
 				}
 				this._queueSessionListReconciliation(previousMode);
 			}
@@ -6481,10 +6487,6 @@ export class AgentService extends Disposable implements IAgentService {
 	}
 
 	private _getExternalSessionsMode(): AgentHostExternalSessionsMode {
-		const rootValue = this._configurationService.getRootConfigValues()?.[AgentHostShowExternalSessionsConfigKey];
-		if (rootValue === 'all') {
-			return AgentHostExternalSessionsMode.Last30Days;
-		}
 		return this._configurationService.getRootValue(platformRootSchema, AgentHostShowExternalSessionsConfigKey) ?? AgentHostExternalSessionsMode.None;
 	}
 
@@ -6502,7 +6504,7 @@ export class AgentService extends Disposable implements IAgentService {
 	}
 
 	private _isExternalSessionOlderThanMaxAge(modifiedTime: number, now: number): boolean {
-		return modifiedTime < now - EXTERNAL_SESSION_MAX_AGE_MS;
+		return this._getExternalSessionsMode() !== AgentHostExternalSessionsMode.All && modifiedTime < now - EXTERNAL_SESSION_MAX_AGE_MS;
 	}
 
 	private _getRecentSessionKeys(sessions: readonly IAgentSessionMetadata[], now: number): ReadonlySet<string> {
@@ -6606,7 +6608,9 @@ export class AgentService extends Disposable implements IAgentService {
 			case AgentHostExternalSessionsMode.Last7Days:
 				return session.modifiedTime >= now - 7 * DAY_MS;
 			case AgentHostExternalSessionsMode.Last30Days:
-				return !this._isExternalSessionOlderThanMaxAge(session.modifiedTime, now);
+				return session.modifiedTime >= now - EXTERNAL_SESSION_MAX_AGE_MS;
+			case AgentHostExternalSessionsMode.All:
+				return true;
 			case AgentHostExternalSessionsMode.None:
 				return false;
 		}
@@ -6767,7 +6771,7 @@ export class AgentService extends Disposable implements IAgentService {
 			previouslyExposed.add(session);
 		}
 		const listed = previousMode !== undefined
-			? this._resolveModeChangeVisibility(await this.listSessions(AgentHostExternalSessionsMode.Last30Days), previousMode, previouslyExposed)
+			? this._resolveModeChangeVisibility(await this.listSessions(AgentHostExternalSessionsMode.All), previousMode, previouslyExposed)
 			: await this.listSessions();
 		const visible = new Set<string>();
 		const visibleExternal = new Set<string>();
@@ -6826,7 +6830,7 @@ export class AgentService extends Disposable implements IAgentService {
 
 	/**
 	 * Derives both the previous and current mode's visible sets from one catalog
-	 * pass, since {@link AgentHostExternalSessionsMode.Last30Days} is a superset of every
+	 * pass, since {@link AgentHostExternalSessionsMode.All} is a superset of every
 	 * mode and the mode is just a parameter to {@link _shouldIncludeSession}.
 	 * Adds what `previousMode` had exposed into `previouslyExposed`.
 	 */
@@ -6850,7 +6854,7 @@ export class AgentService extends Disposable implements IAgentService {
 
 		const recentKeys = recentKeysFor(mode);
 		const visible = superset.filter(session => this._shouldIncludeSession(session, mode, now, recentKeys));
-		// The pass ran as `Last30Days`, so report the mode actually in effect instead.
+		// The pass ran as `All`, so report the mode actually in effect instead.
 		this._logHiddenSessions(superset.length - visible.length, superset.length, mode);
 		return visible;
 	}
