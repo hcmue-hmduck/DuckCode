@@ -14,8 +14,9 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { equals } from '../../../../base/common/objects.js';
 import { observableValue } from '../../../../base/common/observable.js';
-import { basename, join } from '../../../../base/common/path.js';
-import { isWindows } from '../../../../base/common/platform.js';
+import { isEqualOrParent } from '../../../../base/common/extpath.js';
+import { basename, join, normalize } from '../../../../base/common/path.js';
+import { isLinux, isWindows } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { findExecutable } from '../../../../base/node/processes.js';
@@ -883,6 +884,11 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			const { info } = call;
 			const permissionKind = getPermissionKind(info);
 			const path = info.locations?.[0]?.path;
+			// Reading a shared skill is part of using it, as the other agents do without asking
+			const allowOnce = request.options.find(option => option.kind === 'allow_once');
+			if (permissionKind === AgentPermissionKind.Read && path && allowOnce && isEqualOrParent(normalize(path), getSharedSkillsDirectory(), !isLinux)) {
+				return { outcome: 'selected', optionId: allowOnce.optionId };
+			}
 			const ask = () => {
 				this._onDidChatProgress.fire({
 					kind: 'pending_confirmation',
@@ -1091,6 +1097,11 @@ function getToolInput(info: IAcpToolCall): string | undefined {
 
 function getToolMeta(info: IAcpToolCall): Record<string, unknown> | undefined {
 	return info.kind === 'execute' ? toToolCallMeta({ toolKind: 'terminal', language: 'shellscript' }) : undefined;
+}
+
+/** The skills that all agents read, see `claudeSdkOptions.ts`. */
+function getSharedSkillsDirectory(): string {
+	return join(homedir(), '.agents', 'skills');
 }
 
 function getPermissionKind(info: IAcpToolCall): AgentPermissionKind {
