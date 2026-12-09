@@ -78,7 +78,13 @@ jobs:
           exit 1
 
       - name: Build and package
-        run: bash scripts/package-duckcode.sh
+        run: |
+          set -o pipefail
+          if ! bash scripts/package-duckcode.sh 2>&1 | tee build.log; then
+            # The end of the log, as an annotation that the run's summary shows
+            echo "::error title=Build failed::$(tail -n 80 build.log | tr -d '\r' | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+            exit 1
+          fi
 
       - name: Collect the packages
         run: |
