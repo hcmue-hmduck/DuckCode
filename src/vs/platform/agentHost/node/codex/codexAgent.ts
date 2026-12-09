@@ -465,7 +465,7 @@ const codexSessionConfigSchema = createSchema({
 			localize('codex.sessionConfig.webSearchMode.cached', "Cached Only"),
 			localize('codex.sessionConfig.webSearchMode.live', "Live"),
 		],
-		default: 'disabled',
+		default: 'live',
 		sessionMutable: false,
 	}),
 	[CodexSessionConfigKey.ModelReasoningEffort]: schemaProperty<ReasoningEffort>({
@@ -560,7 +560,7 @@ const codexSessionConfigDefaults: ICodexSessionConfigDefaults = {
 	[CodexSessionConfigKey.PermissionsPreset]: CODEX_DEFAULT_PERMISSIONS_PRESET,
 	[CodexSessionConfigKey.ApprovalPolicy]: 'on-request',
 	[CodexSessionConfigKey.SandboxMode]: 'workspace-write',
-	[CodexSessionConfigKey.WebSearchMode]: 'disabled',
+	[CodexSessionConfigKey.WebSearchMode]: 'live',
 	[CodexSessionConfigKey.ModelReasoningEffort]: 'medium',
 	[CodexSessionConfigKey.AdditionalDirectories]: [],
 	[CodexSessionConfigKey.NetworkAccessEnabled]: false,
@@ -1009,7 +1009,7 @@ interface ICodexCustomizationLaunch {
 /**
  * Convert a workbench {@link ToolCallResult} into the codex
  * {@link DynamicToolCallResponse} returned for an `item/tool/call` request.
- * Text content maps to `inputText`; when there is no text content the
+ * Text content maps to `inputText` and images to `inputImage`; when there is neither, the
  * tool's past-tense summary is used so codex never receives an empty body.
  */
 function dynamicToolResponseFromResult(result: ToolCallResult): DynamicToolCallResponse {
@@ -1017,6 +1017,8 @@ function dynamicToolResponseFromResult(result: ToolCallResult): DynamicToolCallR
 	for (const c of result.content ?? []) {
 		if (c.type === ToolResultContentType.Text) {
 			contentItems.push({ type: 'inputText', text: c.text });
+		} else if (c.type === ToolResultContentType.EmbeddedResource && c.contentType.startsWith('image/')) {
+			contentItems.push({ type: 'inputImage', imageUrl: `data:${c.contentType};base64,${c.data}` });
 		}
 	}
 	if (contentItems.length === 0) {

@@ -164,15 +164,15 @@ suite('IconLabel', () => {
 		const label = disposables.add(new IconLabel(container));
 		label.setLabel('chat', undefined, { iconPath: pixelSpinnerIcon });
 		const dot = label.element.querySelector<HTMLElement>('.monaco-pixel-spinner-dot')!;
-		const animation = () => mainWindow.getComputedStyle(dot).animationName;
+		const opacity = () => mainWindow.getComputedStyle(dot).opacity;
 
-		const withoutWorkbenchPreference = animation();
+		const withoutWorkbenchPreference = opacity();
 		container.classList.add('monaco-enable-motion');
 
-		assert.deepStrictEqual({ rules: reducedMotionRules.length, withoutWorkbenchPreference, motionEnabled: animation() }, {
+		assert.deepStrictEqual({ rules: reducedMotionRules.length, withoutWorkbenchPreference, motionEnabled: opacity() }, {
 			rules: 1,
-			withoutWorkbenchPreference: 'none',
-			motionEnabled: 'monaco-pixel-spinner-dot-cycle',
+			withoutWorkbenchPreference: '1',
+			motionEnabled: '0.25',
 		});
 	});
 });

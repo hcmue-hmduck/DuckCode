@@ -1102,6 +1102,8 @@
 		"--prompt-timeline-gutter-dot-size",
 		"--prompt-timeline-gutter-dot-gap",
 		"--prompt-timeline-gutter-more-height",
+		"--chat-agent-button-color",
+		"--chat-agent-color",
 		"--chat-input-notice-severity",
 		"--chat-input-notice-radius",
 		"--chat-input-own-radius",

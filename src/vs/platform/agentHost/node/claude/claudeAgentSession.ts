@@ -26,13 +26,15 @@ import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
 import { ISessionDatabase, ISessionDataService } from '../../common/sessionDataService.js';
 import { ActionType } from '../../common/state/sessionActions.js';
 import { areAdditionalWorkingDirectoriesEqual, areSessionWorkingDirectoriesEqual } from '../../common/state/sessionWorkingDirectories.js';
-import { PendingMessage, ChatInputAnswer, ChatInputRequest, ChatInputResponseKind, ToolCallContributorKind, ToolCallPendingConfirmationState, type AgentSelection, type ModelSelection, type ToolDefinition } from '../../common/state/protocol/state.js';
+import { PendingMessage, ChatInputAnswer, ChatInputRequest, ChatInputResponseKind, ToolCallContributorKind, ToolCallPendingConfirmationState, ToolCallStatus, type AgentSelection, type ModelSelection, type ToolDefinition } from '../../common/state/protocol/state.js';
 import type { ClientPluginCustomization, CustomizationEnablement } from '../../common/state/protocol/channels-session/state.js';
 import { CustomizationType, type Customization, type ToolCallResult } from '../../common/state/sessionState.js';
 import { IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildClientMcpServers, buildOptions, toClaudeMcpServers, type ClaudeDeniedMcpServerSpec } from './claudeSdkOptions.js';
 import { claudeTransportForProvider, parseClaudeModelSelection, toClaudeSdkModelId } from './claudeModelSelection.js';
 import { buildServerToolMcpServer, CLAUDE_SERVER_TOOL_MCP_SERVER_NAME, serverToolAllowList } from './claudeServerToolMcpServer.js';
+import { ClientToolCalls } from '../shared/clientToolCalls.js';
+import { hasClientToolNamePrefix } from './clientTools/claudeClientToolMcpServer.js';
 import { convertToolCallResult } from './clientTools/claudeClientToolResult.js';
 import { readClaudePermissionMode, restrictClaudePermissionMode } from './claudeSessionPermissionMode.js';
 import { SessionClientToolsDiff } from './clientTools/claudeSessionClientToolsModel.js';
@@ -323,6 +325,8 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	private readonly _onDidSessionProgress = this._register(new Emitter<AgentSignal>());
 	readonly onDidSessionProgress: Event<AgentSignal> = this._onDidSessionProgress.event;
 
+	private readonly _clientToolCalls: ClientToolCalls;
+
 	/**
 	 * Real Copilot credits (in nano-AIU) billed by CAPI for the current
 	 * turn, summed across every `/v1/messages` request the SDK made
@@ -469,6 +473,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		@IAgentHostGitHubEndpointService private readonly _gitHubEndpointService: IAgentHostGitHubEndpointService,
 	) {
 		super();
+		this._clientToolCalls = new ClientToolCalls(this._pendingClientToolCalls);
 		this._chatChannelUri = chatChannelUri;
 		this.project = project;
 		// `onDidRootConfigChange` fires for every root-config key, including transient status values other providers
@@ -673,6 +678,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				deniedMcpServers,
 				allowedTools,
 				plugins,
+				sharedSkillsDirectory: await this._getSharedSkillsDirectory(),
 				agent: agentName,
 				telemetry,
 				traceContext,
@@ -827,6 +833,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 					deniedMcpServers: rebuildDeniedMcpServers,
 					allowedTools: rebuildAllowedTools,
 					plugins: rebuildPlugins,
+					sharedSkillsDirectory: await this._getSharedSkillsDirectory(),
 					agent: rebuildAgentName,
 					telemetry,
 					traceContext,
@@ -883,7 +890,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		serverToolHost: IAgentServerToolHost | undefined,
 	): Promise<{ mcpServers: Record<string, McpServerConfig> | undefined; deniedMcpServers: readonly ClaudeDeniedMcpServerSpec[]; allowedTools: readonly string[] | undefined; agentMergeRestrictedMcpServerNames: ReadonlySet<string> }> {
 		const externalServers = await this._buildExternalMcpServers(await this._getGitHubMcpServerConfiguration(), owner);
-		const clientServers = await buildClientMcpServers(this.toolDiff, this._pendingClientToolCalls, this._sdkService);
+		const clientServers = await buildClientMcpServers(this.toolDiff, (id, name, input) => this._awaitClientToolResult(id, name, input), this._sdkService);
 		const serverToolDefinitions = serverToolHost?.getDefinitionsForSession(owner.toString());
 		const serverToolServer = serverToolHost && serverToolDefinitions?.length
 			? await buildServerToolMcpServer(serverToolHost, this._chatChannelUri.toString(), this._sdkService, serverToolDefinitions)
@@ -1211,7 +1218,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	 * resolved server-side entries from the rebuilt `Query`.
 	 */
 	private async _rebindForSyncedState(): Promise<void> {
-		this._pendingClientToolCalls.rejectAll(new CancellationError());
+		this._clientToolCalls.cancelAll();
 		await this._requirePipeline().rebindForRestart();
 		this._onDidCustomizationsChange.fire();
 	}
@@ -1420,7 +1427,30 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				...(args.parentToolCallId !== undefined ? { parentToolCallId: args.parentToolCallId } : {}),
 			});
 		};
-		return this._pendingPermissions.registerAndFire(args.toolUseID, () => { void fire(); });
+		if (!hasClientToolNamePrefix(args.state.toolName)) {
+			return this._pendingPermissions.registerAndFire(args.toolUseID, () => { void fire(); });
+		}
+		return this._clientToolCalls.requestPermission(args.toolUseID, () => this._pendingPermissions.registerAndFire(args.toolUseID, () => { void fire(); }));
+	}
+
+	private _awaitClientToolResult(toolUseId: string, toolName: string, input: unknown): Promise<CallToolResult> {
+		return this._clientToolCalls.awaitResult(toolUseId, () => {
+			const parentToolCallId = this.subagents.getParentSpawn(toolUseId)?.toolUseId;
+			this._onDidSessionProgress.fire({
+				kind: 'pending_confirmation',
+				chat: this._chatChannelUri,
+				state: {
+					status: ToolCallStatus.PendingConfirmation,
+					toolCallId: toolUseId,
+					toolName,
+					displayName: toolName,
+					invocationMessage: toolName,
+					toolInput: JSON.stringify(input ?? {}),
+				},
+				permissionKind: AgentPermissionKind.CustomTool,
+				...(parentToolCallId !== undefined ? { parentToolCallId } : {}),
+			});
+		});
 	}
 
 	respondToPermissionRequest(requestId: string, approved: boolean): boolean {
@@ -1493,7 +1523,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	 */
 	completeClientToolCall(toolCallId: string, result: ToolCallResult): boolean {
 		const converted = convertToolCallResult(result, toolCallId);
-		return this._pendingClientToolCalls.respond(toolCallId, converted);
+		return this._clientToolCalls.complete(toolCallId, converted);
 	}
 
 	/**
@@ -1714,6 +1744,12 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		}] : []);
 	}
 
+	/** The user's `~/.agents`, whose skills Codex and Antigravity read by themselves. */
+	private async _getSharedSkillsDirectory(): Promise<string | undefined> {
+		const directory = URI.joinPath(this._environmentService.userHome, '.agents');
+		return await this._fileService.exists(URI.joinPath(directory, 'skills')) ? directory.fsPath : undefined;
+	}
+
 	/** The client plugins enabled for `owner`: the launch owner while a launch builds its options, else the chat's current owner. */
 	private _desiredClientPlugins(owner: URI): readonly ISyncedCustomization[] {
 		const resolved = resolveCustomizationEnablement(this._customizationEnablementService, owner, this.clientCustomizationsDiff.model.state.get().synced.map(item => item.customization), this._clientChildEnablement, this._clientPluginEnablement);
@@ -1763,7 +1799,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		// SDK's canUseTool callback unwinds with a deny and the loop exits.
 		this._pendingPermissions.denyAll(false);
 		this._pendingUserInputs.denyAll({ response: ChatInputResponseKind.Cancel });
-		this._pendingClientToolCalls.rejectAll(new CancellationError());
+		this._clientToolCalls.cancelAll();
 		super.dispose();
 	}
 }

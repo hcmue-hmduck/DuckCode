@@ -17,7 +17,7 @@ import * as os from 'os';
 import { writeSync } from 'fs';
 import { getHeapStatistics } from 'node:v8';
 import * as inspector from 'inspector';
-import { AgentHostClaudeAgentEnabledEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
+import { AgentHostClaudeAgentEnabledEnvVar, AgentHostClaudeSdkRootEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostCodexAgentSdkRootEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
 import { AgentHostCodexEnabledConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { AGENT_HOST_ENDPOINT_REGISTRY_SCHEMA_VERSION, IAgentHostEndpointMetadata } from '../common/agentHostEndpointRegistry.js';
 import { PROTOCOL_VERSION } from '../common/state/protocol/version/registry.js';
@@ -244,6 +244,12 @@ async function startAgentHost(): Promise<void> {
 			}, heartbeat => parentPort.postMessage(toAgentHostHeartbeatMessage(heartbeat)), { heapLimitBytes: getHeapStatistics().heap_size_limit }));
 		}
 		markStartupPhase('providers');
+		// Packaged apps bring the Claude and Codex SDKs (see `scripts/package-duckcode.sh`).
+		const bundledSdkRoot = join(environmentService.appRoot, 'agent-sdks');
+		if (environmentService.isBuilt && await fileService.exists(URI.file(bundledSdkRoot))) {
+			process.env[AgentHostClaudeSdkRootEnvVar] ||= bundledSdkRoot;
+			process.env[AgentHostCodexAgentSdkRootEnvVar] ||= bundledSdkRoot;
+		}
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the starters). Claude defaults to on.

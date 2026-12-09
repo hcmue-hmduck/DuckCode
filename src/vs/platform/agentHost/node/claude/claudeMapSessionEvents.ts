@@ -751,6 +751,10 @@ function mapStreamEvent(
 			if (finalStreamingUpdate) {
 				signals.push(fileEditToolDelta(chat, turnId, tracked.toolUseId, finalStreamingUpdate.invocationMessage));
 			}
+			if (tracked.isClientTool && clientTools?.ownerOf(tracked.toolName)) {
+				// The client runs a tool that is ready, so the session makes it ready once the SDK asks for permission or runs it.
+				return signals;
+			}
 			signals.push({
 				kind: 'action',
 				resource: chat,

@@ -768,8 +768,18 @@ export class AgentHostChatInputPicker extends Disposable {
 				const subscriptions = new Map<string, IAgentSubscription<ChatState>>();
 				for (const member of chain) {
 					const chatSubscription = store.add(resolution.connection.getSubscription(StateComponents.Chat, URI.parse(member), 'AgentHostChatInputPicker.chat'));
+					const readConfig = () => {
+						const value = chatSubscription.object.value;
+						return value && !(value instanceof Error) ? { values: value.config } : undefined;
+					};
+					let config = readConfig();
 					store.add(chatSubscription.object.onDidChange(() => {
-						this._renderChip();
+						// The state also changes with each part of a response, which doesn't concern the picker.
+						const newConfig = readConfig();
+						if (!equals(config, newConfig)) {
+							config = newConfig;
+							this._renderChip();
+						}
 					}));
 					subscriptions.set(member, chatSubscription.object);
 				}

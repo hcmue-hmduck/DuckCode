@@ -12,7 +12,6 @@ import { rgDiskPath } from '../../../../base/node/ripgrep.js';
 import { AiAgentEnvValue, AiAgentEnvVar } from '../../../chat/common/aiAgentEnv.js';
 import { ClaudePermissionMode } from '../../common/claudeSessionConfigKeys.js';
 import { resolveClaudeEffort } from '../../common/claudeModelConfig.js';
-import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
 import type { ModelSelection } from '../../common/state/protocol/state.js';
 import { IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildClientToolMcpServer } from './clientTools/claudeClientToolMcpServer.js';
@@ -89,6 +88,8 @@ export interface IBuildOptionsInput {
 	 * {@link SessionClientCustomizationsDiff.consume}.
 	 */
 	readonly plugins?: readonly { readonly uri: URI; readonly skipMcpDiscovery: boolean }[];
+	/** The folder whose `skills` the other agents read by themselves. */
+	readonly sharedSkillsDirectory?: string;
 	/**
 	 * Resolved SDK agent name (matches a key in `Options.agents`, or an
 	 * agent loaded from `~/.claude/agents/**`). Projected onto
@@ -172,6 +173,11 @@ export async function buildOptions(
 		}];
 	}
 
+	const plugins = (input.plugins ?? []).map(plugin => ({ type: 'local' as const, path: plugin.uri.fsPath, skipMcpDiscovery: plugin.skipMcpDiscovery }));
+	if (input.sharedSkillsDirectory) {
+		plugins.push({ type: 'local', path: input.sharedSkillsDirectory, skipMcpDiscovery: true });
+	}
+
 	return {
 		cwd: input.workingDirectory.fsPath,
 		...(input.additionalDirectories && input.additionalDirectories.length > 0
@@ -183,7 +189,8 @@ export async function buildOptions(
 		allowDangerouslySkipPermissions: true,
 		canUseTool: input.canUseTool,
 		onElicitation: input.onElicitation,
-		disallowedTools: ['WebSearch'],
+		// Anthropic runs web searches, which the Copilot proxy doesn't offer.
+		...(transport.kind === 'proxy' ? { disallowedTools: ['WebSearch'] } : {}),
 		includePartialMessages: true,
 		forwardSubagentText: true,
 		enableFileCheckpointing: true,
@@ -195,9 +202,7 @@ export async function buildOptions(
 			: { sessionId: input.sessionId }),
 		...(input.mcpServers ? { mcpServers: input.mcpServers } : {}),
 		...(input.allowedTools && input.allowedTools.length > 0 ? { allowedTools: [...input.allowedTools] } : {}),
-		...(input.plugins && input.plugins.length > 0
-			? { plugins: input.plugins.map(plugin => ({ type: 'local' as const, path: plugin.uri.fsPath, skipMcpDiscovery: plugin.skipMcpDiscovery })) }
-			: {}),
+		...(plugins.length > 0 ? { plugins } : {}),
 		...(input.agent ? { agent: input.agent } : {}),
 		settingSources: ['user', 'project', 'local'],
 		settings: {
@@ -224,14 +229,14 @@ export async function buildOptions(
  */
 export async function buildClientMcpServers(
 	toolDiff: SessionClientToolsDiff,
-	registry: PendingRequestRegistry<CallToolResult>,
+	awaitResult: (toolUseId: string, toolName: string, input: unknown) => Promise<CallToolResult>,
 	sdkService: IClaudeAgentSdkService,
 ): Promise<Record<string, McpSdkServerConfigWithInstance> | undefined> {
 	const tools = toolDiff.consume();
 	if (tools.length === 0) {
 		return undefined;
 	}
-	const server = await buildClientToolMcpServer(tools, id => registry.register(id), sdkService);
+	const server = await buildClientToolMcpServer(tools, awaitResult, sdkService);
 	return { client: server };
 }
 

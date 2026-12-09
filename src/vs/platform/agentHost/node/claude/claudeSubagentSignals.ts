@@ -290,6 +290,10 @@ export function emitInnerAssistantSignals(
 					...(meta ? { _meta: meta } : {}),
 				},
 			});
+			if (clientId) {
+				// The session makes it ready, see the top-level stream mapper.
+				continue;
+			}
 			signals.push({
 				kind: 'action',
 				resource: chat,

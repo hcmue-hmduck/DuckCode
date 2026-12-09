@@ -6,7 +6,7 @@
 import { h } from '../../dom.js';
 import { pauseCSSAnimationsWhenHidden } from '../../animationSync.js';
 import { Codicon } from '../../../common/codicons.js';
-import { IDisposable } from '../../../common/lifecycle.js';
+import { IDisposable, combinedDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { ThemeIcon } from '../../../common/themables.js';
 import './pixelSpinner.css';
 
@@ -28,8 +28,7 @@ export interface IPixelSpinnerOptions {
 
 	/**
 	 * Visual variant of the spinner.
-	 *  - `'grid'` (default): six dots in a 2×3 grid that cascade vertically.
-	 *  - `'ring'`: six dots arranged in a circle with a highlight that orbits the ring.
+	 *  - `'grid'` (default) and `'ring'`: six dots in a 2×3 grid with a highlight that orbits them.
 	 */
 	readonly variant?: 'grid' | 'ring';
 }
@@ -71,22 +70,37 @@ export function createPixelSpinner(parent?: HTMLElement, options?: IPixelSpinner
 	};
 }
 
-
 const PAUSED_CLASS = 'monaco-pixel-spinner-paused';
-// Keyframes names used by the spinner variants (see pixelSpinner.css). The sync
-// is scoped to these so it never disturbs unrelated animations/transitions
-// (e.g. the icon cross-fade) that may run on the same subtree.
-const SPINNER_ANIMATION_NAMES = new Set([
-	'monaco-pixel-spinner-dot-cycle',
-	'monaco-pixel-spinner-dot-cycle-long',
-	'monaco-pixel-spinner-dot-cycle-short',
-	'monaco-pixel-spinner-ring-pulse',
-]);
+const STEP_INTERVAL = 250;
+// Taken once, because a decoration that never ends must not occupy the virtual time of tests.
+const { setInterval, clearInterval } = globalThis;
+/** The dots of the 2×3 grid, clockwise. */
+const DOT_ORDER = [0, 1, 3, 5, 4, 2];
 
 function trackSpinner(root: HTMLElement): IDisposable {
-	return pauseCSSAnimationsWhenHidden(root, {
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const stop = () => {
+		clearInterval(timer);
+		timer = undefined;
+	};
+	const update = () => {
+		// From the time, so that spinners run in phase.
+		const step = Math.floor(Date.now() / STEP_INTERVAL);
+		for (let i = 0; i < DOT_ORDER.length; i++) {
+			const dot = root.children[DOT_ORDER[i]];
+			dot?.classList.toggle('active', i === step % DOT_ORDER.length);
+			dot?.classList.toggle('trailing', i === (step + DOT_ORDER.length - 1) % DOT_ORDER.length);
+		}
+	};
+	const visibilityTracking = pauseCSSAnimationsWhenHidden(root, {
 		pausedClass: PAUSED_CLASS,
-		subtree: true,
-		animationNames: SPINNER_ANIMATION_NAMES,
+		onDidChangeVisibility: visible => {
+			stop();
+			if (visible) {
+				update();
+				timer = setInterval(update, STEP_INTERVAL);
+			}
+		},
 	});
+	return combinedDisposable(visibilityTracking, toDisposable(stop));
 }

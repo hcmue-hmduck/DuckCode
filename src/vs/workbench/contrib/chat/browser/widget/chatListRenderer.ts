@@ -241,7 +241,12 @@ export interface IChatListItemTemplate {
 	readonly checkpointRestoreContainer: HTMLElement;
 	/** Inline model feedback survey shown beneath the footer, when an experiment offers one. */
 	readonly feedbackSurveyWidget: ChatModelFeedbackSurveyWidget;
+	/** The response for which the toolbars were refreshed, if it was streaming. */
+	refreshedStreamingResponseId?: string;
 }
+
+/** How often more of a streaming response is rendered. */
+const STREAMING_RENDER_INTERVAL_MS = 250;
 
 interface IPendingProgressContent extends IDisposable {
 	readonly fragment: DocumentFragment;
@@ -2355,9 +2360,14 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 
 		// Force toolbars to synchronously re-evaluate after context key changes
 		// to avoid size measurement issues from the debounced menu update.
-		templateData.footerToolbar.refresh();
-		templateData.checkpointToolbar.refresh();
-		templateData.checkpointRestoreToolbar.refresh();
+		// A streaming response re-renders often and its toolbars are hidden: refresh them once.
+		const streamingResponseId = isResponseVM(element) && !element.isComplete && !element.isCanceled ? element.id : undefined;
+		if (!streamingResponseId || templateData.refreshedStreamingResponseId !== streamingResponseId) {
+			templateData.footerToolbar.refresh();
+			templateData.checkpointToolbar.refresh();
+			templateData.checkpointRestoreToolbar.refresh();
+		}
+		templateData.refreshedStreamingResponseId = streamingResponseId;
 
 		// Track response template data by request ID for cross-row hover effects
 		if (isResponseVM(element)) {
@@ -2467,7 +2477,14 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 						this.logService.error(err);
 					}
 				};
-				timer.cancelAndSet(runProgressiveRender, 50, dom.getWindow(templateData.rowContainer));
+				// Rendering lays out the transcript, so text that streams appears in larger steps than text that only has to catch up.
+				let lastRender = Date.now();
+				timer.cancelAndSet(() => {
+					if (element.isComplete || element.isCanceled || Date.now() - lastRender >= STREAMING_RENDER_INTERVAL_MS) {
+						lastRender = Date.now();
+						runProgressiveRender();
+					}
+				}, 50, dom.getWindow(templateData.rowContainer));
 				runProgressiveRender(true);
 			}
 		} else {

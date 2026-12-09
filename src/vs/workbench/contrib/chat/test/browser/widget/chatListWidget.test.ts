@@ -1859,7 +1859,7 @@ suite('ChatListWidget', () => {
 			const fullRefreshes = () => setChildren.getCalls().filter(call => call.args[0] === null).length;
 			const states: { fullRefreshes: number; requests: string[]; text: boolean }[] = [];
 			const record = async (text: string) => {
-				await timeout(0);
+				await timeout(300); // streamed text is throttled
 				await waitForStableLayout(widget);
 				states.push({
 					fullRefreshes: fullRefreshes(),
@@ -4114,8 +4114,8 @@ suite('ChatListWidget', () => {
 			assert.deepStrictEqual({
 				empty: sticky.childElementCount,
 				hidden: sticky.classList.contains('hidden'),
-				inputDisplay: dom.getWindow(inputPart).getComputedStyle(inputPart).display,
-			}, { empty: 0, hidden: true, inputDisplay: 'none' });
+				inputHeight: inputPart.offsetHeight,
+			}, { empty: 0, hidden: true, inputHeight: 0 });
 		});
 
 		test('remounts above a rebuilt composer without losing its action focus', async () => {

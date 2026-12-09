@@ -257,7 +257,7 @@ suite('claudeSubagentSignals — Phase 12 emission', () => {
 		});
 	});
 
-	test('inner client tools preserve client ownership and generic input across the lifecycle', () => {
+	test('inner client tools preserve client ownership and leave readiness to the permission flow', () => {
 		const state = new ClaudeMapperState();
 		const log = new NullLogService();
 		const registry = r();
@@ -310,11 +310,6 @@ suite('claudeSubagentSignals — Phase 12 emission', () => {
 				displayName: 'Bash',
 				contributor: { kind: ToolCallContributorKind.Client, clientId: 'client-1' },
 				meta: undefined,
-			},
-			{
-				type: ActionType.ChatToolCallReady,
-				invocationMessage: 'Bash',
-				toolInput: '{\n  "command": "echo client"\n}',
 			},
 			{
 				type: ActionType.ChatToolCallComplete,

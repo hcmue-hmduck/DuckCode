@@ -592,7 +592,7 @@ export function getComputedDefaultSessionType(
 	// Without another session type, a new chat is local, unless a feature hides local chats: then it is Copilot, which reports
 	// when it cannot start rather than a local chat starting in its place
 	if (agentHostEnabled && !isVirtualWorkspace(workspace)) {
-		return SessionType.AgentHostClaude;
+		return SessionType.AgentHostAntigravity;
 	}
 	return getVisibleNonLocalEditorChatSessionTypes(configurationService, chatSessionsService, workspace)[0]
 		?? (localChatHidden && !isLocalChatExemptFromHiding(configurationService, workspace) ? SessionType.AgentHostCopilot : localChatSessionType);

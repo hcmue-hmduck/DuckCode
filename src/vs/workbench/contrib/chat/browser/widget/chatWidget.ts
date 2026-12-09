@@ -1868,7 +1868,11 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		this._register(chatWelcomeContentRegistry.onDidChange(render));
 
 		// Contributions render when their content applies, so the size tells whether there is any
-		const observer = this._register(new dom.DisposableResizeObserver('chatWelcomeContent', () => this._welcomeContentHeight.set(this.welcomeContentContainer.offsetHeight, undefined), dom.getWindow(this.container)));
+		const observer = this._register(new dom.DisposableResizeObserver('chatWelcomeContent', () => {
+			const height = this.welcomeContentContainer.offsetHeight;
+			dom.setVisibility(height > 0, this.welcomeContentSpacer);
+			this._welcomeContentHeight.set(height, undefined);
+		}, dom.getWindow(this.container)));
 		this._register(observer.observe(this.welcomeContentContainer));
 	}
 
@@ -3521,6 +3525,8 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		if (isEqual(model.sessionResource, this.viewModel?.sessionResource)) {
 			return;
 		}
+
+		this.container.dataset.chatSessionType = getChatSessionType(model.sessionResource);
 
 		logChangesToStateModel(model.inputModel, `ChatWidget.setModel new ${model.sessionResource.toString()}, old ${this.viewModel?.sessionResource.toString()}`, model.inputModel.state.get(), currentInputModel, this.logService);
 		// A respondent belongs to the chat it was set for: one set ahead for the incoming chat applies,

@@ -297,19 +297,11 @@ div.chat-welcome-view {
 	padding: 0 var(--vscode-spacing-size160);
 }
 
-.interactive-session .chat-welcome-content:not(:has(.chat-welcome-content-item:not(:empty))) {
-	display: none;
-}
-
 /* Its height comes from the view above the widget; it shrinks first, so the content never overlaps that view,
 	but it keeps clear of the controls that float above the input */
 .interactive-session .chat-welcome-content-spacer {
 	flex: 0 1 0;
 	min-height: var(--vscode-chat-persistent-content-height, 0px);
-}
-
-.interactive-session .chat-welcome-content:not(:has(.chat-welcome-content-item:not(:empty))) + .chat-welcome-content-spacer {
-	display: none;
 }
 
 .interactive-session .chat-welcome-content-item {

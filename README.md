@@ -2,11 +2,11 @@
 
 DuckCode là bản tùy biến cá nhân của [Visual Studio Code – Open Source](https://github.com/microsoft/vscode) (dựa trên phiên bản 1.150), dùng **Claude, Codex và Antigravity** trong cùng một khung chat. Agent sửa file nào thì thay đổi hiện xanh/đỏ ngay trong editor để bạn chọn **Keep** hoặc **Undo**.
 
-> Dự án đang phát triển, hiện chạy từ source và mới được thử trên macOS (Apple Silicon). DuckCode không phải sản phẩm của Microsoft, Anthropic, OpenAI hay Google.
+> Dự án đang phát triển, mới được thử trên macOS (Apple Silicon). DuckCode không phải sản phẩm của Microsoft, Anthropic, OpenAI hay Google.
 
 ## Tính năng
 
-- **Ba agent, ba tab:** mỗi agent có chat, model và tài khoản riêng.
+- **Ba agent, ba biểu tượng trên thanh chat:** mở lên là Antigravity, bấm để đổi; mỗi agent có chat, model và tài khoản riêng.
 - **Inline diff:** xem thay đổi ngay trong file, Keep/Undo từng chỗ hoặc tất cả.
 - **Restore:** rê chuột vào một prompt đã gửi và bấm ↶ để đưa file về trước prompt đó. Diff của prompt liền trước hiện lại, kể cả khi đã Keep. Đổi ý thì bấm **Redo**.
 - **Hàng chờ:** gửi tiếp khi agent đang chạy, các prompt sẽ lần lượt được xử lý. `Alt+Enter` để chen ngang.
@@ -22,7 +22,7 @@ DuckCode là bản tùy biến cá nhân của [Visual Studio Code – Open Sour
 |---|---|
 | Claude | Không bắt buộc. Nếu máy có extension Claude Code, DuckCode dùng bản đi kèm extension đó |
 | Codex | Không bắt buộc. Nếu máy có extension Codex, DuckCode dùng bản đi kèm extension đó |
-| Antigravity | CLI `agy`; nếu không tìm thấy thì tab Antigravity không hiện |
+| Antigravity | CLI `agy`; nếu không tìm thấy thì biểu tượng Antigravity không hiện |
 
 ## Chạy
 
@@ -36,10 +36,22 @@ pnpm run build-fast
 
 Mở kèm một thư mục: `./scripts/code.sh /đường/dẫn/dự-án`.
 
+## Đóng gói
+
+```bash
+./scripts/package-duckcode.sh
+```
+
+Lệnh này tạo `DuckCode.dmg` cho máy Mac dùng chip Apple, nằm cạnh thư mục DuckCode.
+
+## Skill dùng chung
+
+Đặt skill vào `~/.agents/skills/<tên>/SKILL.md`, cả ba agent sẽ tự đọc.
+
 ## Hạn chế đã biết
 
-- Chưa có bản đóng gói, nên mở chậm và tốn RAM hơn VS Code tải về.
-- Khung chat còn tốn CPU khi agent đang trả lời.
+- Bản đóng gói chưa có chứng chỉ của Apple, nên chỉ chạy ngay trên máy đã build.
+- Khung chat tốn CPU hơn extension Claude trong VS Code khi agent đang trả lời.
 - Restore chưa hiện lại diff của file bị đổi tên.
 
 Việc sắp làm nằm trong [PLAN.md](PLAN.md).

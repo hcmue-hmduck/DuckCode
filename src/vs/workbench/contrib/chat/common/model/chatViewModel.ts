@@ -81,7 +81,7 @@ export interface IChatAddRequestEvent {
 }
 
 /** The shortest time between two updates of a response that is being streamed. */
-const RESPONSE_CHANGE_INTERVAL_MS = 125;
+const RESPONSE_CHANGE_INTERVAL_MS = 250;
 
 /** The content or state of an existing response changed. */
 export interface IChatChangeResponseEvent {

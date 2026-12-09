@@ -4,32 +4,24 @@
  *--------------------------------------------------------------------------------------------*/
 
 .chat-agent-tabs {
-	display: none;
-	flex: 0 0 36px; /* matches ChatAgentTabs.HEIGHT */
-	box-sizing: border-box;
-	padding: 0 var(--vscode-spacing-size80);
-	border-bottom: 1px solid var(--vscode-panel-border);
-
-	&.visible {
-		display: flex;
-	}
+	display: flex;
+	gap: var(--vscode-spacing-size20);
+	margin-right: var(--vscode-spacing-size40);
 }
 
 .chat-agent-tabs .chat-agent-tab {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: var(--vscode-spacing-size60);
-	flex: 1 1 auto;
-	min-width: 0;
-	margin-bottom: -1px;
-	padding: 0 var(--vscode-spacing-size40);
+	width: 24px;
+	height: 22px;
+	padding: 0;
 	border: none;
-	border-bottom: 2px solid transparent;
+	border-radius: var(--vscode-cornerRadius-medium);
 	background: none;
-	color: var(--vscode-panelTitle-inactiveForeground);
-	font-family: inherit;
-	font-size: var(--vscode-bodyFontSize);
+	color: var(--vscode-icon-foreground);
+	opacity: 0.6;
 	cursor: pointer;
 
 	&[hidden] {
@@ -37,48 +29,87 @@
 	}
 
 	&:hover {
-		color: var(--vscode-panelTitle-activeForeground);
+		opacity: 1;
+		background: var(--vscode-toolbar-hoverBackground);
 	}
 
 	&.active {
-		color: var(--vscode-panelTitle-activeForeground);
-		border-bottom-color: var(--vscode-panelTitle-activeBorder);
+		opacity: 1;
+		color: var(--chat-agent-color);
+		background: color-mix(in srgb, var(--chat-agent-color) 18%, transparent);
 	}
 
 	&:focus-visible {
 		outline: 1px solid var(--vscode-focusBorder);
-		outline-offset: -2px;
+		outline-offset: -1px;
 	}
 
 	.codicon {
-		flex-shrink: 0;
 		color: inherit;
+	}
+
+	/* An agent at work */
+	&.working::after {
+		content: '';
+		position: absolute;
+		top: 1px;
+		right: 1px;
+		width: 6px;
+		height: 6px;
+		border-radius: var(--vscode-cornerRadius-circle);
+		background: var(--chat-agent-color);
 	}
 }
 
-.chat-agent-tabs .chat-agent-tab-label {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.chat-agent-tabs .chat-agent-tab-progress {
-	display: none;
-	flex-shrink: 0;
-	width: 6px;
-	height: 6px;
-	border-radius: var(--vscode-cornerRadius-circle);
-	background: var(--vscode-progressBar-background);
-}
-
-.chat-agent-tabs .chat-agent-tab.working .chat-agent-tab-progress {
+/* Antigravity's arch, which is not among the icons */
+.chat-agent-tabs .chat-agent-tab[data-chat-session-type='agent-host-antigravity'] .codicon::before {
+	content: '';
 	display: block;
+	width: 16px;
+	height: 16px;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 14C4.5 13 4.6 2 8 2s3.500 11 6.500 12c-2.600.6-3.600-4.500-6.500-4.500S4.100 14.600 1.500 14z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-/* The tabs already name the agent of the chat. */
-.chat-agent-tabs.visible ~ .voice-agent-controls-wrapper {
+/* The tabs already show the agent of the chat. */
+.chat-viewpane .chat-view-title-container {
 	.chat-view-title-harness,
 	.chat-view-title-separator {
 		display: none;
+	}
+}
+
+/* The colors of the agents, on their tabs and on the input of their chats */
+[data-chat-session-type='agent-host-claude'] {
+	--chat-agent-color: #d97757;
+	--chat-agent-button-color: #c6613f;
+}
+
+[data-chat-session-type='agent-host-codex'] {
+	--chat-agent-color: #10a37f;
+	--chat-agent-button-color: #0d8a6a;
+}
+
+[data-chat-session-type='agent-host-antigravity'] {
+	--chat-agent-color: #4285f4;
+	--chat-agent-button-color: #3367d6;
+}
+
+.monaco-workbench .interactive-session[data-chat-session-type^='agent-host-'] .chat-input-container {
+	border-color: color-mix(in srgb, var(--chat-agent-color, var(--vscode-input-border)) 60%, transparent);
+	--chat-input-working-border-color1: var(--chat-agent-color, var(--vscode-chat-inputWorkingBorderColor1));
+
+	&.focused {
+		border-color: var(--chat-agent-color, var(--vscode-focusBorder));
+	}
+}
+
+.interactive-session[data-chat-session-type^='agent-host-'] .chat-input-toolbars > .chat-execute-toolbar .monaco-action-bar .action-item.chat-submit-button:not(.disabled) > .action-label {
+	background: var(--chat-agent-button-color, var(--vscode-button-background));
+	color: #fff !important;
+
+	&:hover,
+	&:focus-visible {
+		background: var(--chat-agent-color, var(--vscode-button-hoverBackground));
 	}
 }

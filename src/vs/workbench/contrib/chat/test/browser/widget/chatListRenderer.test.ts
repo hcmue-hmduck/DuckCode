@@ -10168,7 +10168,7 @@ suite('ChatListRenderer', () => {
 			}
 			assert.deepStrictEqual(snapshots, [false, true, false].map(enabled => ({
 				pixelSpinners: type === 'terminal' || !enabled ? 1 : 0,
-				terminalAnimations: type === 'terminal' ? 6 : 0,
+				terminalAnimations: 0,
 				workingLogos: enabled ? 1 : 0,
 				contentParts: 1,
 				details: type === 'terminal' ? 'echo hello' : 'Starting MCP servers alpha...',

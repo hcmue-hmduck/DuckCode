@@ -586,7 +586,7 @@ export function getSharedExtensionDependencyStream(folder: string, destination: 
  */
 export function packageCopilotExtensionStream(): Stream {
 	const extensionPath = path.join(root, 'extensions', 'copilot');
-	if (!fs.existsSync(extensionPath)) {
+	if (!fs.existsSync(extensionPath) || excludedBuiltInExtensions.includes('GitHub.copilot-chat')) {
 		return Readable.from([]);
 	}
 

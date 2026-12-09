@@ -42,7 +42,7 @@ import { ITelemetryService } from '../../../../../../platform/telemetry/common/t
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { editorBackground } from '../../../../../../platform/theme/common/colorRegistry.js';
-import { CHAT_TAB_AGENTS, ChatAgentTabs } from './chatAgentTabs.js';
+import { CHAT_AGENT_TABS_ACTION_ID, CHAT_TAB_AGENTS, ChatAgentTabsActionViewItem, IChatAgentTabsView } from './chatAgentTabs.js';
 import { ChatViewTitleControl } from './chatViewTitleControl.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { isDark } from '../../../../../../platform/theme/common/theme.js';
@@ -62,7 +62,7 @@ import { IChatSessionsService, localChatSessionType, ResolvedChatSessionsExtensi
 import { AICustomizationManagementCommands, IAICustomizationWorkspaceService } from '../../../common/aiCustomizationWorkspaceService.js';
 import { IChatOpen, IChatOpenDiagnosticsService } from '../../../common/chatOpenDiagnosticsService.js';
 import { LocalChatSessionUri, getChatSessionType, getNewChatSessionResource, isUntitledChatSession } from '../../../common/model/chatUri.js';
-import { ChatAgentLocation, ChatConfiguration, ChatModeKind, getDefaultNewChatSessionType, getDefaultNewChatSessionTypeAndReasonFromServices, getLocalFallbackSessionTypeSelectionReason, isLocalAgentHostSessionTypeDisabledByPolicy, getLocalChatFallbackRefusal, SessionTypeSelectionReason, recordUserSelectedSessionType } from '../../../common/constants.js';
+import { ChatAgentLocation, ChatConfiguration, ChatModeKind, getDefaultNewChatSessionType, getDefaultNewChatSessionTypeAndReasonFromServices, getLocalFallbackSessionTypeSelectionReason, isLocalAgentHostSessionTypeDisabledByPolicy, getLocalChatFallbackRefusal, SessionTypeSelectionReason } from '../../../common/constants.js';
 import { AgentSessionsControl } from '../../agentSessions/agentSessionsControl.js';
 import { ACTION_ID_NEW_CHAT } from '../../actions/chatActions.js';
 import { ChatWidget, layoutChatWidgetForInputHeight } from '../../widget/chatWidget.js';
@@ -153,7 +153,7 @@ type ChatViewSessionsLayoutClassification = {
 	comment: 'Reports the layout of the sessions list in the chat view, to measure how the sessions list in the chat view is used.';
 };
 
-export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
+export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate, IChatAgentTabsView {
 
 	private readonly memento: Memento<IChatViewPaneState>;
 	private readonly viewState: IChatViewPaneState;
@@ -452,8 +452,6 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		this.viewPaneContainer = parent;
 		this.viewPaneContainer.classList.add('chat-viewpane');
 		this.updateViewPaneClasses(false);
-
-		this.createAgentTabs(parent);
 
 		// Controls wrapper — sessions + chat live inside here
 		const controlsWrapper = append(parent, $('.voice-agent-controls-wrapper'));
@@ -1348,6 +1346,9 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 	}
 
 	override createActionViewItem(action: IAction, options?: IDropdownMenuActionViewItemOptions): IActionViewItem | undefined {
+		if (action.id === CHAT_AGENT_TABS_ACTION_ID) {
+			return this.instantiationService.createInstance(ChatAgentTabsActionViewItem, action, options, this.activeAgent, agent => this.showAgent(agent));
+		}
 		if (action.id === AICustomizationManagementCommands.OpenEditor && action instanceof MenuItemAction) {
 			return this.instantiationService.createInstance(ChatCustomizationsActionViewItem, action, options, this.instantiationService.createInstance(ChatCustomizationsHover), 'chatToolbar', this.customizationMigrationsAvailable, false, undefined);
 		}
@@ -1396,25 +1397,26 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		this.updateActions();
 	}
 
-	private agentTabs: ChatAgentTabs | undefined;
+	private readonly activeAgent = observableValue<string | undefined>(this, undefined);
 
 	/** Keeps the chat last shown of each agent loaded, so that its tab returns to it as it was left. */
 	private readonly agentSessionRefs = this._register(new DisposableMap<string, IChatModelReference>());
 
 	private agentRequests = 0;
 
-	private createAgentTabs(parent: HTMLElement): void {
-		this.agentTabs = this._register(this.instantiationService.createInstance(ChatAgentTabs, parent, agent => this.showAgent(agent)));
-		this._register(this.agentTabs.onDidChangeHeight(() => this.relayout()));
+	showNextAgent(): void {
+		const agents = CHAT_TAB_AGENTS.filter(agent => this.chatSessionsService.getChatSessionContribution(agent));
+		if (agents.length) {
+			this.showAgent(agents[(agents.indexOf(this.activeAgent.get() ?? '') + 1) % agents.length]);
+		}
 	}
 
 	private async showAgent(agent: string): Promise<void> {
-		recordUserSelectedSessionType(this.storageService, this.configurationService, this.chatSessionsService, this.workspaceContextService.getWorkspace(), agent, this.agentHostEnablementService.enabled.get(), this.localChatAvailabilityService.hidden.get());
 		const request = ++this.agentRequests;
 		const current = this._widget.viewModel?.sessionResource;
 		// Also while another chat loads, which would replace the one shown
 		if (!current || getChatSessionType(current) !== agent || this._loadingSessionCount > 0) {
-			this.agentTabs?.setActive(agent);
+			this.activeAgent.set(agent, undefined);
 			const last = this.agentSessionRefs.get(agent)?.object.sessionResource.toString() ?? this.viewState.agentSessions?.[agent];
 			await this.loadSession(last ? URI.parse(last) : getNewChatSessionResource(agent));
 		}
@@ -1430,7 +1432,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 			return; // between two chats
 		}
 		const agent = getChatSessionType(model.sessionResource);
-		this.agentTabs?.setActive(agent);
+		this.activeAgent.set(agent, undefined);
 		if (CHAT_TAB_AGENTS.includes(agent)) {
 			this.setAgentSession(agent, model.sessionResource);
 		}
@@ -2155,8 +2157,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 	}
 
 	private layoutChatAndSessions(height: number, width: number, layoutInput: boolean): void {
-		const tabsHeight = this.agentTabs?.getHeight() ?? 0;
-		let remainingHeight = height - tabsHeight;
+		let remainingHeight = height;
 		const remainingWidth = width;
 
 		// Voice bar is now inside the input container, no separate height deduction needed
@@ -2177,7 +2178,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		const inputMaxHeight = this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked ? remainingHeight : undefined;
 
 		// Chat Widget
-		this._widget.setWelcomeContentOffset(tabsHeight + titleHeight + heightReduction);
+		this._widget.setWelcomeContentOffset(titleHeight + heightReduction);
 		if (layoutInput) {
 			this._widget.setInputPartMaxHeightOverride(inputMaxHeight);
 			this._widget.layout(remainingHeight - heightReduction, remainingWidth - widthReduction);

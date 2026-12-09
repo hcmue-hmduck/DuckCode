@@ -3,14 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { execFile } from 'child_process';
 import { promises } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { promisify } from 'util';
-import { DeferredPromise, raceTimeout, Sequencer } from '../../../../base/common/async.js';
+import { DeferredPromise, raceTimeout, Sequencer, timeout } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { equals } from '../../../../base/common/objects.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { basename, join } from '../../../../base/common/path.js';
 import { isWindows } from '../../../../base/common/platform.js';
@@ -28,19 +30,26 @@ import { getReasoningEffortDescription, getReasoningEffortLabel } from '../../co
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { ISessionDataService } from '../../common/sessionDataService.js';
 import type { ResolveSessionConfigResult, SessionConfigCompletionsResult } from '../../common/state/protocol/commands.js';
-import { MessageAttachmentKind, MessageKind, type ConfigSchema, type MessageAttachment, type ModelSelection, type ProtectedResourceMetadata, type ToolDefinition } from '../../common/state/protocol/state.js';
+import { MessageAttachmentKind, MessageKind, ToolCallContributorKind, type ConfigSchema, type MessageAttachment, type ModelSelection, type ProtectedResourceMetadata, type ToolCallContributor, type ToolDefinition } from '../../common/state/protocol/state.js';
 import { ActionType, type ChatAction } from '../../common/state/sessionActions.js';
 import { createErrorResponsePart, ResponsePartKind, ToolCallConfirmationReason, ToolCallStatus, ToolResultContentType, TurnState, type ClientPluginCustomization, type Customization, type ResponsePart, type ToolCallResult, type ToolResultContent, type Turn, type UsageInfo } from '../../common/state/sessionState.js';
+import { ActiveClientToolSet, structuralToolsEqual } from '../activeClientState.js';
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
+import { convertToolCallResult } from '../claude/clientTools/claudeClientToolResult.js';
 import { AgentAccountChannel } from '../shared/agentAccounts.js';
+import { ClientToolCalls } from '../shared/clientToolCalls.js';
 import { FileEditTracker } from '../shared/fileEditTracker.js';
 import { AntigravityAcpClient, getAntigravityEnvironment, type AcpPermissionOutcome, type IAcpPermissionRequest, type IAcpSessionUpdate, type IAcpToolCall } from './antigravityAcpClient.js';
+import { AntigravityToolServer, isClientToolServerName } from './antigravityToolServer.js';
 
 /** The session database key of a chat's finished turns. */
 const TURNS_METADATA_KEY = 'antigravity.turns';
 
 /** How long a cancelled turn may take to end before the next one starts anyway. */
 const CANCEL_TIMEOUT_MS = 5_000;
+
+/** How long Antigravity may take to report a call of a client's tool that it made. */
+const CLIENT_TOOL_REPORT_TIMEOUT_MS = 5_000;
 
 /** Tool output kept in the transcript. */
 const MAX_TOOL_OUTPUT_LENGTH = 50_000;
@@ -144,6 +153,10 @@ interface IToolCall {
 	readonly editPaths: readonly string[];
 	readonly input: unknown;
 	readonly snapshot: Promise<unknown>;
+	/** The client that runs the call, if it is a call of one of its tools. */
+	readonly clientId: string | undefined;
+	/** Whether Antigravity called the client's tool, after it reported the call. */
+	claimed: boolean;
 	done: boolean;
 }
 
@@ -172,6 +185,9 @@ class AntigravityChat extends Disposable {
 	loadedDirectories = '';
 	loadedModel: string | undefined;
 	loadedMode: string | undefined;
+	loadedTools: readonly ToolDefinition[] = [];
+
+	readonly clientToolCalls = new ClientToolCalls();
 
 	/** Whether the next prompt has to tell the new session what was said before. */
 	continuesTurns = false;
@@ -274,6 +290,10 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	private readonly _client = this._register(new MutableDisposable<AntigravityAcpClient>());
 	private _clientReady: Promise<AntigravityAcpClient> | undefined;
 	private readonly _account: AntigravityAccount;
+	private readonly _toolServer: AntigravityToolServer;
+
+	/** The tools of the clients of each chat. Clients can set them before the chat is created. */
+	private readonly _clientTools = new Map<string, ActiveClientToolSet>();
 
 	constructor(
 		private readonly _executable: string,
@@ -283,6 +303,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		@IAgentConfigurationService private readonly _configurationService: IAgentConfigurationService,
 	) {
 		super();
+		this._toolServer = this._register(this._instantiationService.createInstance(AntigravityToolServer, (sessionId, name, args) => this._callClientTool(sessionId, name, args)));
 		this._account = this._register(new AntigravityAccount(
 			() => {
 				if ([...this._chats.values()].some(chat => chat.turns.size)) {
@@ -400,10 +421,11 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		const client = await this._getClient();
 		const [cwd, ...additionalDirectories] = directories.map(directory => directory.fsPath);
 		const key = JSON.stringify(directories.map(directory => directory.fsPath));
-		if (chat.loadedIn === client && chat.loadedDirectories === key) {
+		const tools = this._clientTools.get(chat.resource.toString())?.merged() ?? [];
+		if (chat.loadedIn === client && chat.loadedDirectories === key && structuralToolsEqual(chat.loadedTools, tools)) {
 			return client;
 		}
-		const params = { cwd, additionalDirectories, mcpServers: [] };
+		const params = { cwd, additionalDirectories, mcpServers: tools.length ? [await this._toolServer.serve(tools)] : [] };
 		if (chat.data?.sessionId) {
 			await client.request('session/resume', { ...params, sessionId: chat.data.sessionId });
 			chat.data = { ...chat.data, workingDirectories: directories.map(directory => directory.toString()) };
@@ -420,6 +442,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		}
 		chat.loadedIn = client;
 		chat.loadedDirectories = key;
+		chat.loadedTools = tools;
 		chat.loadedModel = chat.loadedMode = undefined;
 		return client;
 	}
@@ -526,6 +549,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 				permission.answer.complete(undefined);
 			}
 		}
+		chat.clientToolCalls.cancelAll();
 	}
 
 	private _sendMessage(resource: URI, prompt: string, directories: readonly URI[], attachments: readonly MessageAttachment[] | undefined, turnId: string, context: AgentChatOperationContext | undefined): Promise<void> {
@@ -599,6 +623,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			throw new Error(message);
 		} finally {
 			turn.running = false;
+			chat.clientToolCalls.cancelAll();
 		}
 	}
 
@@ -754,9 +779,14 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	}
 
 	private async _handleToolCall(chat: AntigravityChat, turn: ITurn, update: IAcpToolCall): Promise<IToolCall> {
+		const tools = this._clientTools.get(chat.resource.toString());
+		const clientTool = getClientToolCall(update);
+		if (clientTool) {
+			update = { ...update, ...clientTool, title: tools?.merged().find(tool => tool.name === clientTool.name)?.title ?? clientTool.name };
+		}
 		let call = turn.toolCalls.get(update.toolCallId);
 		if (!call) {
-			call = this._startToolCall(chat, turn, update);
+			call = this._startToolCall(chat, turn, update, clientTool && tools?.ownerOf(clientTool.name));
 		} else {
 			call.info = { ...call.info, ...update };
 		}
@@ -767,16 +797,19 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		return call;
 	}
 
-	private _startToolCall(chat: AntigravityChat, turn: ITurn, info: IAcpToolCall): IToolCall {
+	private _startToolCall(chat: AntigravityChat, turn: ITurn, info: IAcpToolCall, clientId: string | undefined): IToolCall {
 		const editPaths = isEdit(info) ? [...new Set(info.locations?.map(location => location.path))] : [];
 		const input = info.rawInput ?? { toolCallId: info.toolCallId };
 		const snapshot = Promise.all(editPaths.map(path => chat.editTracker.trackEditStart(path, undefined, input).catch(error => {
 			this._logService.warn(`[Antigravity] Failed to read ${path} before it is edited`, error);
 		})));
-		const call: IToolCall = { info, editPaths, input, snapshot, done: false };
+		const call: IToolCall = { info, editPaths, input, snapshot, clientId, claimed: false, done: false };
 		turn.toolCalls.set(info.toolCallId, call);
-		this._fire(chat, turn, { type: ActionType.ChatToolCallStart, turnId: turn.id, toolCallId: info.toolCallId, toolName: getToolName(info), displayName: getDisplayName(info), _meta: getToolMeta(info) });
-		this._fire(chat, turn, { type: ActionType.ChatToolCallReady, turnId: turn.id, toolCallId: info.toolCallId, invocationMessage: getDisplayName(info), toolInput: getToolInput(info), confirmed: ToolCallConfirmationReason.NotNeeded, _meta: getToolMeta(info) });
+		this._fire(chat, turn, { type: ActionType.ChatToolCallStart, turnId: turn.id, toolCallId: info.toolCallId, toolName: getToolName(info), displayName: getDisplayName(info), contributor: getContributor(call), _meta: getToolMeta(info) });
+		// A client runs its tool once the call is ready, so that has to wait for permission.
+		if (!clientId) {
+			this._fire(chat, turn, { type: ActionType.ChatToolCallReady, turnId: turn.id, toolCallId: info.toolCallId, invocationMessage: getDisplayName(info), toolInput: getToolInput(info), confirmed: ToolCallConfirmationReason.NotNeeded, _meta: getToolMeta(info) });
+		}
 		return call;
 	}
 
@@ -809,7 +842,7 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		};
 		turn.parts.push({
 			kind: ResponsePartKind.ToolCall,
-			toolCall: { status: ToolCallStatus.Completed, toolCallId: info.toolCallId, toolName: getToolName(info), displayName: getDisplayName(info), invocationMessage: getDisplayName(info), toolInput: getToolInput(info), confirmed: ToolCallConfirmationReason.NotNeeded, _meta: getToolMeta(info), ...result },
+			toolCall: { status: ToolCallStatus.Completed, toolCallId: info.toolCallId, toolName: getToolName(info), displayName: getDisplayName(info), invocationMessage: getDisplayName(info), toolInput: getToolInput(info), confirmed: ToolCallConfirmationReason.NotNeeded, contributor: getContributor(call), _meta: getToolMeta(info), ...result },
 		});
 		this._fire(chat, turn, { type: ActionType.ChatToolCallComplete, turnId: turn.id, toolCallId: info.toolCallId, result });
 	}
@@ -850,26 +883,29 @@ export class AntigravityAgent extends Disposable implements IAgent {
 			const { info } = call;
 			const permissionKind = getPermissionKind(info);
 			const path = info.locations?.[0]?.path;
-			this._onDidChatProgress.fire({
-				kind: 'pending_confirmation',
-				chat: chat.resource,
-				state: {
-					status: ToolCallStatus.PendingConfirmation,
-					toolCallId,
-					toolName: getToolName(info),
-					displayName: getDisplayName(info),
-					invocationMessage: getDisplayName(info),
-					toolInput: getToolInput(info),
-					confirmationTitle: getConfirmationTitle(info),
-					_meta: getToolMeta(info),
-				},
-				permissionKind,
-				...(permissionKind === AgentPermissionKind.Write || permissionKind === AgentPermissionKind.Read ? { permissionPath: path } : {}),
-				...(permissionKind === AgentPermissionKind.Shell ? { shellCommand: getToolInput(info), ...(isWindows ? {} : { shellLanguage: 'bash' as const }) } : {}),
-				// The host checks one path, so it can't approve a call on others by itself, nor one that removes files.
-				...(permissionKind === AgentPermissionKind.Write && (info.kind !== 'edit' || info.locations?.length !== 1) ? { requiresUserConfirmation: true as const } : {}),
-			});
-			const approved = await answer.p;
+			const ask = () => {
+				this._onDidChatProgress.fire({
+					kind: 'pending_confirmation',
+					chat: chat.resource,
+					state: {
+						status: ToolCallStatus.PendingConfirmation,
+						toolCallId,
+						toolName: getToolName(info),
+						displayName: getDisplayName(info),
+						invocationMessage: getDisplayName(info),
+						toolInput: getToolInput(info),
+						confirmationTitle: getConfirmationTitle(info),
+						_meta: getToolMeta(info),
+					},
+					permissionKind,
+					...(permissionKind === AgentPermissionKind.Write || permissionKind === AgentPermissionKind.Read ? { permissionPath: path } : {}),
+					...(permissionKind === AgentPermissionKind.Shell ? { shellCommand: getToolInput(info), ...(isWindows ? {} : { shellLanguage: 'bash' as const }) } : {}),
+					// The host checks one path, so it can't approve a call on others by itself, nor one that removes files.
+					...(permissionKind === AgentPermissionKind.Write && (info.kind !== 'edit' || info.locations?.length !== 1) ? { requiresUserConfirmation: true as const } : {}),
+				});
+				return answer.p;
+			};
+			const approved = await (call.clientId ? chat.clientToolCalls.requestPermission(toolCallId, ask) : ask());
 			const option = approved === undefined ? undefined : request.options.find(option => option.kind === (approved ? 'allow_once' : 'reject_once'));
 			return option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' };
 		} finally {
@@ -882,6 +918,74 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	}
 
 	respondToUserInputRequest(): void { }
+
+	// #endregion
+
+	// #region Client tools
+
+	/** Runs a tool of the client that Antigravity called over MCP, which doesn't tell the id of the call it reported before. */
+	private async _callClientTool(sessionId: string, name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+		const chat = this._findChat(sessionId);
+		const turn = chat?.runningTurn;
+		let call: IToolCall | undefined;
+		for (const end = Date.now() + CLIENT_TOOL_REPORT_TIMEOUT_MS; turn && !call && Date.now() < end; await timeout(50)) {
+			await turn.updates.queue(async () => { });
+			this._throwIfCancelled(turn);
+			call = [...turn.toolCalls.values()].find(call => call.clientId && !call.claimed && !call.done && call.info.name === name && equals(call.info.rawInput, args));
+			if (call) {
+				call.claimed = true;
+				break;
+			}
+		}
+		if (!chat || !call) {
+			throw new Error(`The tool ${name} can't be used now.`);
+		}
+		const { info } = call;
+		return chat.clientToolCalls.awaitResult(info.toolCallId, () => this._onDidChatProgress.fire({
+			kind: 'pending_confirmation',
+			chat: chat.resource,
+			state: {
+				status: ToolCallStatus.PendingConfirmation,
+				toolCallId: info.toolCallId,
+				toolName: name,
+				displayName: getDisplayName(info),
+				invocationMessage: getDisplayName(info),
+				toolInput: getToolInput(info),
+			},
+			permissionKind: AgentPermissionKind.CustomTool,
+		}));
+	}
+
+	onClientToolCallComplete(chat: URI, toolCallId: string, result: ToolCallResult): void {
+		const entry = this._chats.get(chat.toString());
+		// Called for every tool, also for those that Antigravity ran.
+		if (entry?.runningTurn?.toolCalls.get(toolCallId)?.clientId) {
+			entry.clientToolCalls.complete(toolCallId, convertToolCallResult(result, toolCallId));
+		}
+	}
+
+	getOrCreateActiveClient(chat: URI, _context: URI | IAgentChatContext, { clientId, displayName }: { readonly clientId: string; readonly displayName?: string }): IActiveClient {
+		const key = chat.toString();
+		let tools = this._clientTools.get(key);
+		if (!tools) {
+			tools = new ActiveClientToolSet();
+			this._clientTools.set(key, tools);
+		}
+		const clientTools = tools;
+		// Antigravity uses its own customizations.
+		const customizations: readonly ClientPluginCustomization[] = [];
+		return {
+			clientId,
+			displayName,
+			customizations,
+			get tools() { return clientTools.get(clientId); },
+			set tools(value) { clientTools.set(clientId, value); },
+		};
+	}
+
+	removeActiveClient(chat: URI, _context: URI | IAgentChatContext, clientId: string): void {
+		this._clientTools.get(chat.toString())?.delete(clientId);
+	}
 
 	// #endregion
 
@@ -906,17 +1010,6 @@ export class AntigravityAgent extends Disposable implements IAgent {
 	async getChatCustomizations(): Promise<readonly Customization[]> {
 		return [];
 	}
-
-	getOrCreateActiveClient(_chat: URI, _context: URI | IAgentChatContext, client: { readonly clientId: string; readonly displayName?: string }): IActiveClient {
-		// Antigravity uses its own tools and customizations.
-		const tools: readonly ToolDefinition[] = [];
-		const customizations: readonly ClientPluginCustomization[] = [];
-		return { clientId: client.clientId, displayName: client.displayName, tools, customizations };
-	}
-
-	removeActiveClient(): void { }
-
-	onClientToolCallComplete(): void { }
 
 	async setWorkingDirectory(): Promise<void> {
 		throw new Error('Antigravity does not support changing the working directory of a chat.');
@@ -952,6 +1045,18 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		this._disposeChats();
 		super.dispose();
 	}
+}
+
+/** The call of a client's tool in a call of Antigravity's tool that calls tools over MCP. */
+function getClientToolCall({ name, rawInput }: IAcpToolCall): Pick<IAcpToolCall, 'kind' | 'rawInput'> & { readonly name: string } | undefined {
+	if (name !== 'call_mcp_tool' || !isClientToolServerName(rawInput?.ServerName) || typeof rawInput?.ToolName !== 'string') {
+		return undefined;
+	}
+	return { name: rawInput.ToolName, kind: 'other', rawInput: (rawInput.Arguments ?? {}) as Record<string, unknown> };
+}
+
+function getContributor({ clientId }: IToolCall): ToolCallContributor | undefined {
+	return clientId ? { kind: ToolCallContributorKind.Client, clientId } : undefined;
 }
 
 function isEdit(info: IAcpToolCall): boolean {
