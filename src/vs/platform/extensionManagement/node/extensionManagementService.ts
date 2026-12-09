@@ -349,6 +349,8 @@ export class ExtensionManagementService extends AbstractExtensionManagementServi
 			verificationStatus !== ExtensionSignatureVerificationCode.Success
 			&& !(verificationStatus === ExtensionSignatureVerificationCode.NotSigned && !shouldRequireSignature)
 			&& verifySignature
+			// No status: this build has no module to verify signatures with, as builds of the open source repository don't
+			&& verificationStatus !== undefined
 			&& this.environmentService.isBuilt
 			&& (await this.getTargetPlatform()) !== TargetPlatform.LINUX_ARMHF
 		) {
@@ -357,10 +359,6 @@ export class ExtensionManagementService extends AbstractExtensionManagementServi
 			} catch (e) {
 				/* Ignore */
 				this.logService.warn(`Error while deleting the downloaded file`, location.toString(), getErrorMessage(e));
-			}
-
-			if (!verificationStatus) {
-				throw new ExtensionManagementError(nls.localize('signature verification not executed', "Signature verification was not executed."), ExtensionManagementErrorCode.SignatureVerificationInternal);
 			}
 
 			switch (verificationStatus) {
