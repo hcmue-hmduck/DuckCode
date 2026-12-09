@@ -573,25 +573,68 @@ suite('MarkdownRenderer', () => {
 			{ name: 'removed code blocks', before: `${first}\n\n${second}`, after: second },
 			{ name: 'changed code blocks', before: `${first}\n\n${second}`, after: `${first}\n\n\`\`\`test\nchanged\n\`\`\`` },
 		]) {
-			test(`matches a fresh render after ${name}`, () => {
-				const codeBlocks = new Map<string, HTMLElement>();
-				const options = {
-					codeBlockRendererSync: (language: string, text: string) => {
-						let element = codeBlocks.get(text);
-						if (!element) {
-							element = createCodeBlock(language, text);
-							codeBlocks.set(text, element);
-						}
-						return element;
-					},
-				};
-				const initial = store.add(renderMarkdown({ value: before }, options));
-				initial.dispose();
-				const updated = store.add(renderMarkdown({ value: after }, options, initial.element));
-				const fresh = store.add(renderMarkdown({ value: after }, { codeBlockRendererSync: createCodeBlock }));
-				assert.strictEqual(normalizedHtml(updated.element), normalizedHtml(fresh.element));
-			});
+			for (const reuseUnchangedElements of [false, true]) {
+				test(`matches a fresh render after ${name}${reuseUnchangedElements ? ', updating elements in place' : ''}`, () => {
+					const codeBlocks = new Map<string, HTMLElement>();
+					const options = {
+						reuseUnchangedElements,
+						codeBlockRendererSync: (language: string, text: string) => {
+							let element = codeBlocks.get(text);
+							if (!element) {
+								element = createCodeBlock(language, text);
+								codeBlocks.set(text, element);
+							}
+							return element;
+						},
+					};
+					const initial = store.add(renderMarkdown({ value: before }, options));
+					initial.dispose();
+					const updated = store.add(renderMarkdown({ value: after }, options, initial.element));
+					const fresh = store.add(renderMarkdown({ value: after }, { codeBlockRendererSync: createCodeBlock }));
+					assert.strictEqual(normalizedHtml(updated.element), normalizedHtml(fresh.element));
+				});
+			}
 		}
+
+		test('updates elements in place when content is appended', () => {
+			const codeBlocks = new Map<string, HTMLElement>();
+			const options = {
+				reuseUnchangedElements: true,
+				codeBlockRendererSync: (language: string, text: string) => {
+					let element = codeBlocks.get(text);
+					if (!element) {
+						element = createCodeBlock(language, text);
+						codeBlocks.set(text, element);
+					}
+					return element;
+				},
+			};
+			const initial = store.add(renderMarkdown({ value: `# Title\n\n${first}\n\nSome **bold** text` }, options));
+			mainWindow.document.body.appendChild(initial.element);
+			store.add(toDisposable(() => initial.element.remove()));
+			const before = Array.from(initial.element.children);
+			const records: MutationRecord[] = [];
+			const observer = new mainWindow.MutationObserver(mutations => records.push(...mutations));
+			store.add(toDisposable(() => observer.disconnect()));
+			observer.observe(initial.element, { childList: true });
+			initial.dispose();
+
+			store.add(renderMarkdown({ value: `# Title\n\n${first}\n\nSome **bold** text and more\n\n- An item` }, options, initial.element));
+
+			const after = Array.from(initial.element.children);
+			const mutations = [...records, ...observer.takeRecords()];
+			assert.deepStrictEqual({
+				kept: before.map((element, index) => element === after[index]),
+				lastParagraph: after[2]?.textContent,
+				added: mutations.flatMap(record => Array.from(record.addedNodes, node => node.nodeName)),
+				removed: mutations.flatMap(record => Array.from(record.removedNodes, node => node.nodeName)),
+			}, {
+				kept: [true, true, true],
+				lastParagraph: 'Some bold text and more',
+				added: ['#text', 'UL'],
+				removed: [],
+			});
+		});
 
 		test('keeps reused code blocks and their ancestors mounted', () => {
 			const codeBlocks: HTMLElement[] = [];

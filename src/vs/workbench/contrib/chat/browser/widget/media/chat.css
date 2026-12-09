@@ -4650,7 +4650,8 @@ have to be updated for changes to the rules above, or to support more deeply nes
 		overflow: hidden;
 	}
 
-	.monaco-tree-sticky-row .interactive-item-container.interactive-request .value > .chat-markdown-part.rendered-markdown > :first-child ~ * {
+	/* Not `:first-child ~ *`: with that, adding a child to any markdown part calculates the style of all its elements again. */
+	.monaco-tree-sticky-row .interactive-item-container.interactive-request .value > .chat-markdown-part.rendered-markdown > :not(:first-child) {
 		display: none;
 	}
 

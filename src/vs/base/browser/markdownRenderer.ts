@@ -42,6 +42,9 @@ export interface MarkdownRenderOptions {
 
 	readonly fillInIncompleteTokens?: boolean;
 
+	/** When rendering again into the same target, keeps the elements that did not change. */
+	readonly reuseUnchangedElements?: boolean;
+
 	readonly sanitizerConfig?: MarkdownSanitizerConfig;
 
 	readonly markedOptions?: MarkdownRendererMarkedOptions;
@@ -264,8 +267,8 @@ export function renderMarkdown(markdown: IMarkdownString, options: MarkdownRende
 	let outElement: HTMLElement;
 	if (target) {
 		outElement = target;
-		if (syncCodeBlocks.some(([, element]) => target.contains(element))) {
-			replaceChildrenPreservingCodeBlocks(target, renderedContent, syncCodeBlocks);
+		if (options.reuseUnchangedElements || syncCodeBlocks.some(([, element]) => target.contains(element))) {
+			replaceChildrenPreservingCodeBlocks(target, renderedContent, syncCodeBlocks, !!options.reuseUnchangedElements);
 		} else {
 			DOM.reset(target, ...renderedContent.childNodes);
 		}
@@ -362,8 +365,33 @@ export function renderMarkdown(markdown: IMarkdownString, options: MarkdownRende
 	};
 }
 
-/** Keeps reused code blocks and their matching ancestors connected so embedded iframes do not reload. */
-function replaceChildrenPreservingCodeBlocks(target: HTMLElement, source: HTMLElement, codeBlocks: readonly [string, HTMLElement][]): void {
+/** Matches elements that get listeners when they are rendered, or that are changed after it, such as tables wrapped in a scrollable element. */
+const interactiveElementsSelector = 'a, img, audio, video, input, button, table, .katex, [data-code]';
+
+function isPlainElement(node: ChildNode): node is HTMLElement {
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
+	return DOM.isHTMLElement(node) && !node.matches(interactiveElementsSelector) && !node.querySelector(interactiveElementsSelector);
+}
+
+function syncAttributes(from: HTMLElement, to: HTMLElement): void {
+	for (const name of to.getAttributeNames()) {
+		if (!from.hasAttribute(name)) {
+			to.removeAttribute(name);
+		}
+	}
+	for (const { name, value } of from.attributes) {
+		if (to.getAttribute(name) !== value) {
+			to.setAttribute(name, value);
+		}
+	}
+}
+
+/**
+ * Keeps reused code blocks and their matching ancestors connected so embedded iframes do not reload.
+ * With `reuseUnchanged`, also updates the other elements in place where they keep their position and tag, rather than
+ * replacing them: an element that is added or removed can make the browser calculate the style of all its siblings again.
+ */
+function replaceChildrenPreservingCodeBlocks(target: HTMLElement, source: HTMLElement, codeBlocks: readonly [string, HTMLElement][], reuseUnchanged: boolean): void {
 	const renderedElements = new Map(codeBlocks);
 	const replacements = new Map<HTMLElement, HTMLElement>();
 	const existingToNew = new Map<HTMLElement, HTMLElement>();
@@ -401,34 +429,52 @@ function replaceChildrenPreservingCodeBlocks(target: HTMLElement, source: HTMLEl
 		}
 	}
 
-	if (replacements.size === 0) {
+	if (replacements.size === 0 && !reuseUnchanged) {
 		DOM.reset(target, ...source.childNodes);
 		return;
 	}
 
 	const updateChildren = (parent: HTMLElement, newParent: HTMLElement): void => {
-		const children = Array.from(newParent.childNodes, child => {
-			if (!DOM.isHTMLElement(child)) {
-				return child;
-			}
-			const replacement = replacements.get(child);
-			if (!replacement) {
+		const existingChildren = Array.from(parent.childNodes);
+		const children = Array.from(newParent.childNodes, (child, index) => {
+			const replacement = DOM.isHTMLElement(child) ? replacements.get(child) : undefined;
+			if (!replacement || !DOM.isHTMLElement(child)) {
+				const existing = existingChildren[index];
+				if (!reuseUnchanged || !existing || (DOM.isHTMLElement(existing) && existingToNew.has(existing))) {
+					return child;
+				}
+				if (existing.nodeType === Node.TEXT_NODE && child.nodeType === Node.TEXT_NODE) {
+					if (existing.nodeValue !== child.nodeValue) {
+						existing.nodeValue = child.nodeValue;
+					}
+					return existing;
+				}
+				if (isPlainElement(existing) && isPlainElement(child) && existing.tagName === child.tagName) {
+					syncAttributes(child, existing);
+					updateChildren(existing, child);
+					return existing;
+				}
 				return child;
 			}
 
-			for (const name of replacement.getAttributeNames()) {
-				if (!child.hasAttribute(name)) {
-					replacement.removeAttribute(name);
-				}
+			// The attributes of a code block only differ in its generated id
+			if (preservedCodeBlocks.has(child)) {
+				return replacement;
 			}
-			DOM.copyAttributes(child, replacement);
-			if (!preservedCodeBlocks.has(child)) {
-				updateChildren(replacement, child);
-			}
+			syncAttributes(child, replacement);
+			updateChildren(replacement, child);
 			return replacement;
 		});
 		const retainedChildren = new Set(children);
-		for (const child of Array.from(parent.childNodes)) {
+		// Add before removing: a code block that is briefly the last child costs a style calculation of all its elements
+		let nextExisting: ChildNode | null = null;
+		for (const child of children.toReversed()) {
+			if (child.parentNode !== parent) {
+				parent.insertBefore(child, nextExisting);
+			}
+			nextExisting = child;
+		}
+		for (const child of existingChildren) {
 			if (!retainedChildren.has(child)) {
 				parent.removeChild(child);
 			}

@@ -163,7 +163,11 @@ const WORKING_CAUGHT_UP_DEBOUNCE_MS = 750;
 const DEFAULT_CHAT_ITEM_HORIZONTAL_PADDING = 40;
 
 export interface IChatListItemTemplate {
-	transcriptNotice?: ChatInputNotificationWidget;
+	/** Kept while the row renders the same response again, as adding it before the content restyles the whole row. */
+	readonly transcriptNotice: MutableDisposable<ChatInputNotificationWidget>;
+	transcriptNoticeElementId?: string;
+	/** What the avatar shows, so that rendering the same row again does not replace it. */
+	renderedAvatarKey?: string;
 	currentElement?: ChatTreeItem;
 	renderedReadOnly?: boolean;
 	renderedInputRequests?: boolean;
@@ -1871,6 +1875,7 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		const completedResponseDisclosureDisposables = templateDisposables.add(new DisposableStore());
 		const scheduledRequestDisposables = templateDisposables.add(new DisposableStore());
 		const responseTokenStatsHover = templateDisposables.add(new MutableDisposable<IManagedHover>());
+		const transcriptNotice = templateDisposables.add(new MutableDisposable<ChatInputNotificationWidget>());
 
 		const footerToolbarContainer = dom.append(rowContainer, $('.chat-footer-toolbar'));
 		if (this.rendererOptions.noFooter) {
@@ -1953,7 +1958,7 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		}));
 		const connectionObserver = document.createElement('connection-observer') as dom.ConnectionObserverElement;
 		dom.append(container, connectionObserver);
-		const template: IChatListItemTemplate = { header, avatarContainer, requestHover, username, detail, value, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, scheduledRequestDisposables, responseTokenStatsHover, feedbackSurveyWidget };
+		const template: IChatListItemTemplate = { header, avatarContainer, requestHover, username, detail, value, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, scheduledRequestDisposables, responseTokenStatsHover, transcriptNotice, feedbackSurveyWidget };
 		this.templateDataByRow.set(rowContainer, template);
 		// The persistent actions of the toolbar appear once its menu updates, after the row rendered.
 		templateDisposables.add(footerToolbar.onDidChangeMenuItems(() => this.updatePersistentFooter(template)));
@@ -2182,6 +2187,7 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		ChatContextKeys.isFirstRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && this.viewModel?.model.getRequests()[0]?.id === element.id);
 		ChatContextKeys.isPendingRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && !!element.pendingKind && !element.isPendingRequestHandoff);
 		ChatContextKeys.responseDetectedAgentCommand.bindTo(templateData.contextKeyService).set(isResponseVM(element) && element.agentOrSlashCommandDetected);
+		let showsTranscriptNotice = false;
 		if (isResponseVM(element)) {
 			ChatContextKeys.responseSupportsIssueReporting.bindTo(templateData.contextKeyService).set(!!element.agent?.metadata.supportIssueReporting);
 			ChatContextKeys.responseVote.bindTo(templateData.contextKeyService).set(element.vote === ChatAgentVoteDirection.Up ? 'up' : element.vote === ChatAgentVoteDirection.Down ? 'down' : '');
@@ -2189,18 +2195,25 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 			if (!readOnly && isAgentHostTarget(getChatSessionType(element.sessionResource)) && this.viewModel?.model.getRequests()[0]?.id === element.requestId
 				&& !dom.findParentWithClass(templateData.rowContainer, 'monaco-tree-sticky-row')) {
 				const widget = this.chatWidgetService.getWidgetBySessionResource(element.sessionResource);
-				if (widget && widget.transcriptDomNode.contains(this.delegate.container) && !templateData.transcriptNotice) {
-					const notice = templateData.elementDisposables.add(this.instantiationService.createInstance(ChatInputNotificationWidget, {
-						placement: 'transcript', inputUri: widget.input.inputUri, sessionResource: constObservable(element.sessionResource), focusInput: () => widget.focusInput(),
-					}));
-					templateData.transcriptNotice = notice;
-					templateData.elementDisposables.add(toDisposable(() => { templateData.transcriptNotice = undefined; }));
-					templateData.rowContainer.prepend(notice.domNode);
+				if (widget && widget.transcriptDomNode.contains(this.delegate.container)) {
+					showsTranscriptNotice = true;
+					if (!templateData.transcriptNotice.value || templateData.transcriptNoticeElementId !== element.id) {
+						const notice = this.instantiationService.createInstance(ChatInputNotificationWidget, {
+							placement: 'transcript', inputUri: widget.input.inputUri, sessionResource: constObservable(element.sessionResource), focusInput: () => widget.focusInput(),
+						});
+						templateData.transcriptNotice.value = notice;
+						templateData.transcriptNoticeElementId = element.id;
+						templateData.rowContainer.prepend(notice.domNode);
+					}
 				}
 			}
 		} else {
 			ChatContextKeys.responseVote.bindTo(templateData.contextKeyService).set('');
 			templateData.feedbackSurveyWidget.render(undefined);
+		}
+		if (!showsTranscriptNotice) {
+			templateData.transcriptNotice.clear();
+			templateData.transcriptNoticeElementId = undefined;
 		}
 
 		if (templateData.titleToolbar) {
@@ -2758,12 +2771,18 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		} else {
 			icon = Codicon.account;
 		}
+		const isCompact = templateData.rowContainer.classList.contains('interactive-item-compact');
+		const avatarKey = icon instanceof URI ? icon.toString() : `${ThemeIcon.asClassName(icon)}${isCompact ? ' compact' : ''}`;
+		if (templateData.renderedAvatarKey === avatarKey && templateData.avatarContainer.firstChild) {
+			return;
+		}
+		templateData.renderedAvatarKey = avatarKey;
 		if (icon instanceof URI) {
 			const avatarIcon = dom.$<HTMLImageElement>('img.icon');
 			avatarIcon.src = FileAccess.uriToBrowserUri(icon).toString(true);
 			templateData.avatarContainer.replaceChildren(dom.$('.avatar', undefined, avatarIcon));
 		} else {
-			const avatarIcon = dom.$(ThemeIcon.asCSSSelector(templateData.rowContainer.classList.contains('interactive-item-compact') ? getCompactCodicon(icon) : icon));
+			const avatarIcon = dom.$(ThemeIcon.asCSSSelector(isCompact ? getCompactCodicon(icon) : icon));
 			templateData.avatarContainer.replaceChildren(dom.$('.avatar.codicon-avatar', undefined, avatarIcon));
 		}
 	}

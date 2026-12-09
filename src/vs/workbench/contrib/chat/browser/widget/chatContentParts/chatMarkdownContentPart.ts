@@ -116,6 +116,15 @@ interface IMarkdownPartCodeBlockInfo extends IChatCodeBlockInfo {
 	isStreamingEdit: boolean;
 }
 
+function hasSameCodeBlockContent(a: ICodeBlockData, b: ICodeBlockData): boolean {
+	return a.element === b.element
+		&& a.text === b.text
+		&& a.languageId === b.languageId
+		&& isEqual(a.codemapperUri, b.codemapperUri)
+		&& a.renderOptions?.hideToolbar === b.renderOptions?.hideToolbar
+		&& !a.vulns?.length && !b.vulns?.length;
+}
+
 export class ChatMarkdownContentPart extends Disposable implements IChatContentPart {
 
 	private static ID_POOL = 0;
@@ -144,6 +153,8 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	readonly onDidChangeCodeblocks: Event<void> = this._onDidChangeCodeblocks.event;
 
 	private readonly allRefs: IDisposableReference<CodeBlockPart | ChatOutputCodeBlockPart | ChatHtmlPreviewPart | IChatNativeComponentsPart | CollapsedCodeBlock | MarkdownDiffBlockPart>[] = [];
+	/** The code blocks of the current render and what they show, by pool key. Their references are also in {@link allRefs}. */
+	private readonly codeBlockRefs = new Map<string, { readonly ref: IDisposableReference<CodeBlockPart>; readonly data: ICodeBlockData; readonly width: number }>();
 	/** The native components parts of the current render, by reuse key. They are also in {@link allRefs}. */
 	private readonly nativeComponentsRefs = new Map<string, IDisposableReference<IChatNativeComponentsPart>>();
 
@@ -152,6 +163,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		return this._codeblocks;
 	}
 
+	private readonly element: IChatContentPartRenderContext['element'];
 	private readonly mathLayoutParticipants = new Set<() => void>();
 	private readonly renderMarkdown: () => void;
 
@@ -179,7 +191,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	) {
 		super();
 
-		const element = context.element;
+		const element = this.element = context.element;
 		const inUndoStop = (findLast(context.content, e => e.kind === 'undoStop', context.contentIndex) as IChatUndoStop | undefined)?.id;
 
 		// Need to track the index of the codeblock within the response so it can have a unique ID,
@@ -255,6 +267,11 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 				previousRenderStore?.deleteAndLeak(ref);
 			}
 			this.nativeComponentsRefs.clear();
+			const reusableCodeBlockRefs = new Map(this.codeBlockRefs);
+			for (const { ref } of reusableCodeBlockRefs.values()) {
+				previousRenderStore?.deleteAndLeak(ref);
+			}
+			this.codeBlockRefs.clear();
 			previousRenderStore?.dispose();
 
 			// Reset state for re-render
@@ -326,6 +343,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 				: configuredUriTransformer;
 			const result = store.add(renderer.render(this.markdown.content, {
 				fillInIncompleteTokens,
+				reuseUnchangedElements: isResponseVM(element) && !element.isComplete,
 				codeBlockRendererSync: (languageId, text, raw) => {
 					const isCodeBlockComplete = !isResponseVM(context.element) || context.element.isComplete || !raw || codeblockHasClosingBackticks(raw);
 					const hasChatOutputRenderer = !!languageId
@@ -483,7 +501,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 							return ref.object.element;
 						}
 
-						const ref = this.renderCodeBlock(codeBlockInfo, currentWidthDelegate());
+						const ref = this.renderCodeBlock(codeBlockInfo, currentWidthDelegate(), reusableCodeBlockRefs);
 						this._codeblocks.push({
 							...baseCodeBlockInfo,
 							codemapperUri: codeBlockInfo.codemapperUri,
@@ -586,6 +604,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			dispose(reusableOutputCodeBlockRefs.values());
 			dispose(reusableHtmlPreviewRefs.values());
 			dispose(reusableNativeComponentsRefs.values());
+			dispose(Array.from(reusableCodeBlockRefs.values(), ({ ref }) => ref));
 			this._onDidChangeCodeblocks.fire();
 		};
 
@@ -605,6 +624,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 
 		dispose(this.allRefs);
 		this.allRefs.length = 0;
+		this.codeBlockRefs.clear();
 		this.nativeComponentsRefs.clear();
 	}
 
@@ -721,10 +741,21 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		this._onDidChangeDiff.fire(this._diffData);
 	}
 
-	private renderCodeBlock(data: ICodeBlockData, currentWidth: number): IDisposableReference<CodeBlockPart> {
+	private renderCodeBlock(data: ICodeBlockData, currentWidth: number, reusableRefs: Map<string, { readonly ref: IDisposableReference<CodeBlockPart>; readonly data: ICodeBlockData; readonly width: number }>): IDisposableReference<CodeBlockPart> {
 		const key = CodeBlockPart.poolKey(data.element.id, data.codeBlockIndex);
+		const previous = reusableRefs.get(key);
+		reusableRefs.delete(key);
+		if (previous && isResponseVM(data.element) && previous.width === currentWidth && hasSameCodeBlockContent(previous.data, data)) {
+			this.allRefs.push(previous.ref);
+			this.codeBlockRefs.set(key, previous);
+			return previous.ref;
+		}
+
+		// Released before the next one is taken, so that the pool returns the same editor
+		previous?.ref.dispose();
 		const ref = this.editorPool.get(key);
 		this.allRefs.push(ref);
+		this.codeBlockRefs.set(key, { ref, data, width: currentWidth });
 		ref.object.render(data, currentWidth);
 
 		// There is a scenario where request code block content changes without a ResizeObserver callback.
@@ -766,7 +797,9 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		}
 
 		if (!this._incrementalMorpher) {
-			if ((this.nativeComponentsRefs.size > 0 || this.allRefs.some(ref => ref.object instanceof ChatOutputCodeBlockPart || ref.object instanceof ChatHtmlPreviewPart))
+			// An editor that is removed and added again costs a style calculation of all its elements
+			const preservesCodeBlocks = this.codeBlockRefs.size > 0 && isResponseVM(this.element) && !this.element.isComplete;
+			if ((preservesCodeBlocks || this.nativeComponentsRefs.size > 0 || this.allRefs.some(ref => ref.object instanceof ChatOutputCodeBlockPart || ref.object instanceof ChatHtmlPreviewPart))
 				&& newMarkdown.content.value.startsWith(this.markdown.content.value)) {
 				const previousMarkdown = this.markdown;
 				this.markdown = newMarkdown;
