@@ -1,0 +1,144 @@
+name: DuckCode Release
+
+# Builds DuckCode for Windows (x64) and macOS (Apple silicon) and publishes both as a GitHub release.
+# Run it from the Actions tab, or push a tag such as duckcode-v1.150.0 to release under that tag.
+
+on:
+  push:
+    tags:
+      - 'duckcode-v*'
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32-x64
+            os: windows-2022
+            maxOldSpace: 8192
+          - platform: darwin-arm64
+            os: macos-15
+            maxOldSpace: 6144
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      DUCKCODE_PLATFORM: ${{ matrix.platform }}
+      DUCKCODE_MAX_OLD_SPACE: ${{ matrix.maxOldSpace }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Allow long paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install pnpm
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ matrix.platform }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ matrix.platform }}-
+
+      - name: Install dependencies
+        run: |
+          for attempt in 1 2 3; do
+            pnpm install --frozen-lockfile && exit 0
+            echo "Install failed (attempt $attempt), retrying"
+          done
+          exit 1
+
+      - name: Build and package
+        run: bash scripts/package-duckcode.sh
+
+      - name: Collect the packages
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p dist
+          if [ "$DUCKCODE_PLATFORM" = darwin-arm64 ]; then
+            mv ../DuckCode.dmg "dist/DuckCode-$VERSION-darwin-arm64.dmg"
+          else
+            mv ../DuckCode-*-win32-x64-setup.exe ../DuckCode-*-win32-x64.zip dist/
+          fi
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duckcode-${{ matrix.platform }}
+          path: dist/*
+          retention-days: 7
+          compression-level: 0
+
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A pushed tag has no inputs: it is a pre-release too
+          PRERELEASE: ${{ inputs.prerelease != false }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="duckcode-v$VERSION-$GITHUB_RUN_NUMBER"
+          fi
+          cat > notes.md <<EOF
+          DuckCode $VERSION, built from ${GITHUB_SHA::10}.
+
+          **Windows (x64):** run \`DuckCode-$VERSION-win32-x64-setup.exe\`. It installs for the current user, without administrator rights. The setup is not signed, so Windows SmartScreen may warn about it: choose *More info*, then *Run anyway*. The \`.zip\` is the same app without a setup.
+
+          **macOS (Apple silicon):** open \`DuckCode-$VERSION-darwin-arm64.dmg\` and drag DuckCode to Applications. The app is not notarized, so macOS may say it is damaged or cannot be opened. Run this once in Terminal, then open it again:
+
+          \`\`\`
+          xattr -cr /Applications/DuckCode.app
+          \`\`\`
+          EOF
+          FLAGS=()
+          if [ "$PRERELEASE" = true ]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "DuckCode $VERSION ($GITHUB_RUN_NUMBER)" --notes-file notes.md "${FLAGS[@]}"
