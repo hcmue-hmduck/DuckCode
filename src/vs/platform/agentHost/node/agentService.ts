@@ -1857,6 +1857,8 @@ export class AgentService extends Disposable implements IAgentService {
 		const now = Date.now();
 		const registered = await this._listRegisteredSessions();
 		const staleExternalSessions: URI[] = [];
+		const deletedExternalSessions: URI[] = [];
+		const nativeSessionIds = new Map<string, Promise<ReadonlySet<string> | undefined>>();
 		for (const entry of registered) {
 			if (!entry.external) {
 				continue;
@@ -1864,6 +1866,21 @@ export class AgentService extends Disposable implements IAgentService {
 			const provider = this._providerService.getProvider(entry.provider);
 			if (!provider) {
 				continue;
+			}
+			if (provider.listNativeSessionIds) {
+				let ids = nativeSessionIds.get(provider.id);
+				if (!ids) {
+					ids = provider.listNativeSessionIds().catch(error => {
+						this._logService.warn(`[AgentService] Failed to list the native sessions of ${provider.id}`, error);
+						return undefined;
+					});
+					nativeSessionIds.set(provider.id, ids);
+				}
+				// Deleted outside this host, such as by the provider's own CLI
+				if ((await ids)?.has(AgentSession.id(entry.session)) === false) {
+					deletedExternalSessions.push(entry.session);
+					continue;
+				}
 			}
 			let metadata: IAgentSessionMetadata | undefined;
 			try {
@@ -1883,15 +1900,15 @@ export class AgentService extends Disposable implements IAgentService {
 			}
 		}
 
-		for (const session of staleExternalSessions) {
+		for (const session of [...staleExternalSessions, ...deletedExternalSessions]) {
 			await this._sessionRegistry.unregister(session);
 			await this._sessionStateStore.evict(session);
 		}
-		if (staleExternalSessions.length > 0) {
+		if (staleExternalSessions.length + deletedExternalSessions.length > 0) {
 			this._invalidateSessionList();
 			this._queueSessionListReconciliation();
 		}
-		this._logService.info(`[AgentService] pruned ${staleExternalSessions.length} stale external session row(s) older than ${EXTERNAL_SESSION_MAX_AGE_MS / DAY_MS} days`);
+		this._logService.info(`[AgentService] pruned ${staleExternalSessions.length} stale external session row(s) older than ${EXTERNAL_SESSION_MAX_AGE_MS / DAY_MS} days and ${deletedExternalSessions.length} whose native session was deleted`);
 	}
 
 	/** External sessions registered without a provider title, awaiting a generated one. */

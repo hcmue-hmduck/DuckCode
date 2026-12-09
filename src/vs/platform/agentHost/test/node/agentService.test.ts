@@ -19687,6 +19687,34 @@ suite('AgentService (node dispatcher)', () => {
 			assert.deepStrictEqual(registered, [fresh.toString(), staleAdoptable.toString()].sort());
 		});
 
+		testWithExternalSessionClock('prune removes external sessions whose native session was deleted', async () => {
+			const now = Date.now();
+			const svc = createExternalSessionService();
+			const agent = disposables.add(new class extends TimedExternalAgent {
+				nativeSessionIds: ReadonlySet<string> | undefined;
+				async listNativeSessionIds(): Promise<ReadonlySet<string> | undefined> {
+					return this.nativeSessionIds;
+				}
+			}('copilot'));
+			const kept = agent.addSession('kept', now);
+			const deleted = agent.addSession('deleted', now);
+			registerTestAgentProvider(svc, agent);
+			const sessionRegistry = (svc as unknown as { _sessionRegistry: AgentSessionRegistry })._sessionRegistry;
+			await sessionRegistry.register(kept, { provider: 'copilot', startTime: now, source: 'discovery' }, { checkTombstone: true });
+			await sessionRegistry.register(deleted, { provider: 'copilot', startTime: now, source: 'discovery' }, { checkTombstone: true });
+			const prune = async () => {
+				await (svc as unknown as { _pruneStaleExternalSessions(): Promise<void> })._pruneStaleExternalSessions();
+				return (await sessionRegistry.list()).map(entry => AgentSession.id(entry.session)).sort();
+			};
+
+			// Nothing is removed while the native sessions can't all be listed
+			const unlisted = await prune();
+			agent.nativeSessionIds = new Set(['kept']);
+			const listed = await prune();
+
+			assert.deepStrictEqual({ unlisted, listed }, { unlisted: ['deleted', 'kept'], listed: ['kept'] });
+		});
+
 		test('external session mode time boundaries are inclusive', () => {
 			const day = 24 * 60 * 60 * 1000;
 			const now = Date.UTC(2026, 0, 1);

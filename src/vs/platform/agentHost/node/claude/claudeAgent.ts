@@ -2197,6 +2197,13 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		return this._startClaudeCodeChatDiscovery();
 	}
 
+	async listNativeSessionIds(): Promise<ReadonlySet<string> | undefined> {
+		if (!(await this._sdkService.canLoadWithoutDownload())) {
+			return undefined;
+		}
+		return new Set((await this._sdkService.listSessions()).map(entry => entry.sessionId));
+	}
+
 	private async _canListChatsWithoutDownload(): Promise<boolean> {
 		let sdkAvailability: 'available' | 'unavailable' | 'unknown' = 'unknown';
 		try {

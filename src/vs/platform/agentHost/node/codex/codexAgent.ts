@@ -8178,6 +8178,30 @@ export class CodexAgent extends Disposable implements IAgent {
 		return this._startCodexChatDiscovery();
 	}
 
+	/** From the names of the rollouts, `rollout-<time>-<thread id>.jsonl`, which all accounts share. */
+	async listNativeSessionIds(): Promise<ReadonlySet<string> | undefined> {
+		const home = process.env[AgentHostCodexAgentCodexHomeEnvVar] || join(os.homedir(), '.codex');
+		const ids = new Set<string>();
+		for (const folder of ['sessions', 'archived_sessions']) {
+			let names: string[];
+			try {
+				names = await fs.promises.readdir(join(home, folder), { recursive: true });
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+					continue;
+				}
+				throw error;
+			}
+			for (const name of names) {
+				const id = /(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(name)?.groups?.id;
+				if (id) {
+					ids.add(id);
+				}
+			}
+		}
+		return ids;
+	}
+
 	private _startCodexChatDiscovery(): Promise<void> {
 		if (this._isShuttingDown || this._store.isDisposed) {
 			return Promise.resolve();

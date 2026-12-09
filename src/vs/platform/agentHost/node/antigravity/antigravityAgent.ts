@@ -1223,6 +1223,10 @@ export class AntigravityAgent extends Disposable implements IAgent {
 		return this._listedSessions;
 	}
 
+	async listNativeSessionIds(): Promise<ReadonlySet<string> | undefined> {
+		return new Set((await this._listSessions()).keys());
+	}
+
 	private async _listSessions(): Promise<ReadonlyMap<string, IListedSession>> {
 		const client = await this._getClient();
 		const sessions = new Map<string, IListedSession>();

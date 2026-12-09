@@ -2692,6 +2692,12 @@ export interface IAgent {
 	 */
 	startChatDiscovery?(): Promise<void>;
 
+	/**
+	 * The ids of all the provider-native sessions there are, so that the external sessions whose native session was
+	 * deleted can be forgotten. `undefined` when they can't all be listed now.
+	 */
+	listNativeSessionIds?(): Promise<ReadonlySet<string> | undefined>;
+
 	/** Lets discovery drop registered candidates before per-session I/O. */
 	setKnownSessionsFilter?(filter: IAgentKnownSessionsFilter): void;
 
