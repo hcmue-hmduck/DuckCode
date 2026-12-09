@@ -9,6 +9,12 @@ import type { RootState } from './state/protocol/state.js';
 export const AGENT_ACCOUNT_REQUEST_KEY = 'vscode.agentAccounts.request';
 
 /** The id of the account that the agent's own CLI uses, which is signed in to outside of the agent host. */
+/**
+ * The workbench command that switches the account of the agent its first argument names, a provider id, or of the
+ * chat view's selected tab. A second argument of `true` signs in to another account right away.
+ */
+export const SWITCH_AGENT_ACCOUNT_COMMAND_ID = 'workbench.action.chat.switchAgentAccount';
+
 export const DEFAULT_AGENT_ACCOUNT_ID = 'default';
 
 export interface IAgentAccount {

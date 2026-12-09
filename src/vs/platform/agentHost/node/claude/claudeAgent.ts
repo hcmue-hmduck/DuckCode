@@ -10,6 +10,7 @@ import * as fs from 'fs/promises';
 import { homedir } from 'os';
 import { Limiter, retry, SequencerByKey } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { isWindows } from '../../../../base/common/platform.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, IDisposable, IReference } from '../../../../base/common/lifecycle.js';
@@ -23,7 +24,7 @@ import { IInstantiationService } from '../../../instantiation/common/instantiati
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
 import { AgentAccounts } from '../shared/agentAccounts.js';
 import { readClaudeUsage, toClaudeUsageLimits } from './claudeUsageLimits.js';
-import { findClaudeExtensionExecutable } from '../shared/extensionExecutable.js';
+import { findClaudeExtensionExecutable, findInstalledAgentExecutable } from '../shared/extensionExecutable.js';
 import { createAgentModelDescriptionMeta } from '../../common/agentModelSource.js';
 import { ILogService } from '../../../log/common/log.js';
 import { IAgentHostStartupPerformance } from '../agentHostStartupPerformance.js';
@@ -693,7 +694,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			shared: ['projects', 'file-history', 'settings.json', 'CLAUDE.md', 'skills', 'plugins', 'agents', 'commands', 'rules', 'hooks'],
 			signInArguments: ['auth', 'login'],
 			signOutArguments: ['auth', 'logout'],
-			findExecutable: findClaudeExtensionExecutable,
+			findExecutable: async () => await findClaudeExtensionExecutable() ?? await findInstalledAgentExecutable('claude') ?? this._findSdkExecutable(),
 			checkCanChange: () => { },
 			didChange: async () => {
 				applyAccount();
@@ -746,15 +747,24 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		this._sdkSetupChannel = this._register(new AgentSdkSetupChannel({
 			id: this.id,
 			sdkPackage: ClaudeSdkPackage,
-			// Every Claude credential — subscription or `ANTHROPIC_API_KEY` — is
-			// established outside the app, and the SDK exposes no login control
-			// request, so the docs link is the only route this agent can offer.
-			setupInfo: { setupDocsUrl: CLAUDE_SETUP_DOCS_URL },
+			// The SDK exposes no login control request, but the Claude CLI signs in to
+			// a subscription through the accounts; an API key is still set up outside.
+			setupInfo: { setupDocsUrl: CLAUDE_SETUP_DOCS_URL, signInProviderName: 'Claude' },
 			isSdkLocal: () => this._sdkService.canLoadWithoutDownload(),
 			downloadSdk: () => this._sdkService.ensureAvailable(),
 			restartChatDiscovery: () => this._restartChatDiscovery(),
 			refreshModels: () => this._startModelRefresh(),
 		}, this._configurationService, this._agentSdkDownloader, this._logService));
+	}
+
+	/** The Claude CLI that comes with the downloaded SDK, for a machine that has no other. */
+	private async _findSdkExecutable(): Promise<string | undefined> {
+		const root = await this._agentSdkDownloader.resolveInstalledSdkRoot(ClaudeSdkPackage);
+		if (!root) {
+			return undefined;
+		}
+		const executable = join(root, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, isWindows ? 'claude.exe' : 'claude');
+		return await fs.access(executable).then(() => executable, () => undefined);
 	}
 
 	/**

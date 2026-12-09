@@ -6,6 +6,7 @@
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { SWITCH_AGENT_ACCOUNT_COMMAND_ID } from '../../../../platform/agentHost/common/agentAccounts.js';
 import { AGENT_SDK_SETUP_DOWNLOAD_REQUEST_KEY, AGENT_SDK_SETUP_RELOAD_REQUEST_KEY, IAgentSdkSetupInfo, readAgentSdkSetupInfos } from '../../../../platform/agentHost/common/agentSdkSetup.js';
 import { IAgentHostService } from '../../../../platform/agentHost/common/agentService.js';
 import { ActionType } from '../../../../platform/agentHost/common/state/sessionActions.js';
@@ -76,7 +77,7 @@ export interface IAgentSdkSetupService {
 	/** Start GitHub sign-in, which reaches every agent's models through our proxy. */
 	signInToGitHub(agent: string): void;
 
-	/** Start `agent`'s own sign-in flow, if it declared one. */
+	/** Start `agent`'s own sign-in flow, which it declared with a sign-in provider. */
 	signIn(agent: string): void;
 
 	/**
@@ -169,14 +170,14 @@ class AgentSdkSetupService extends Disposable implements IAgentSdkSetupService {
 	}
 
 	signIn(agent: string): void {
-		// Codex is the only agent with an in-app sign-in today, and comparing against
-		// the service's own `agent` rather than a literal keeps `'codex'` out of the
-		// workbench. A second such agent turns this comparison into a lookup.
-		if (agent !== this._codexAccountService.agent) {
-			return;
-		}
 		this._reportStep(agent, 'signInClicked');
-		this._codexAccountService.signIn();
+		// Codex signs in to ChatGPT through its app server; other agents, such as Claude, through their CLI, as when
+		// adding an account
+		if (agent === this._codexAccountService.agent) {
+			this._codexAccountService.signIn();
+		} else {
+			void this._commandService.executeCommand(SWITCH_AGENT_ACCOUNT_COMMAND_ID, agent, true);
+		}
 	}
 
 	reportSetupState(agent: string, state: AgentSdkSetupState): void {

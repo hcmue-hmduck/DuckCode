@@ -37,7 +37,7 @@ import { withCodexSessionModel } from '../../common/meta/codexSessionModel.js';
 import { AgentSystemNotificationKind, AgentSystemNotificationSeverity, toAgentSystemNotificationMeta } from '../../common/meta/agentSystemNotificationMeta.js';
 import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { AgentAccounts } from '../shared/agentAccounts.js';
-import { findCodexExtensionExecutable } from '../shared/extensionExecutable.js';
+import { findCodexExtensionExecutable, findInstalledAgentExecutable } from '../shared/extensionExecutable.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { CODEX_ACCOUNT_META_KEY, CODEX_ACCOUNT_REFRESH_REQUEST_KEY, CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY, CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY, type ICodexAccountInfo } from '../../common/codexAccount.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel, resolveDefaultReasoningEffort } from '../../common/reasoningEffort.js';
@@ -1462,7 +1462,7 @@ export class CodexAgent extends Disposable implements IAgent {
 			shared: ['sessions', 'archived_sessions', 'session_index.jsonl', 'config.toml', 'AGENTS.md', 'hooks.json', 'skills', 'plugins', 'memories', 'rules', 'prompts'],
 			signInArguments: ['login'],
 			signOutArguments: ['logout'],
-			findExecutable: findCodexExtensionExecutable,
+			findExecutable: async () => await findCodexExtensionExecutable() ?? findInstalledAgentExecutable('codex'),
 			checkCanChange: () => {
 				if ([...this._sessions.values()].some(session => session.currentTurnId !== undefined)) {
 					throw new Error(localize('codex.accountBusy', "Wait until Codex has finished, then change the account."));

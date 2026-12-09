@@ -5,11 +5,12 @@
 
 import { constants, promises } from 'fs';
 import { homedir } from 'os';
-import { join } from '../../../../base/common/path.js';
+import { delimiter, join } from '../../../../base/common/path.js';
 import { isWindows } from '../../../../base/common/platform.js';
+import { findExecutable } from '../../../../base/node/processes.js';
 
-/** The extension folders of the editors that may be installed on this machine. */
-const EXTENSION_FOLDERS = ['.vscode', '.vscode-insiders', '.vscode-oss-dev', '.antigravity-ide'];
+/** The extension folders of the editors that may be installed on this machine, DuckCode's own among them. */
+const EXTENSION_FOLDERS = ['.vscode-oss', '.vscode', '.vscode-insiders', '.vscode-oss-dev'];
 
 /**
  * The executable inside the newest installed version of an extension. Agents run the one their own
@@ -36,6 +37,12 @@ async function findExtensionExecutable(extensionId: string, executable: readonly
 		}
 	}
 	return undefined;
+}
+
+/** An agent's CLI installed without an editor, such as by its own installer, which puts it on `PATH` or in `~/.local/bin`. */
+export function findInstalledAgentExecutable(name: string): Promise<string | undefined> {
+	const path = Object.entries(process.env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '';
+	return findExecutable(isWindows ? `${name}.exe` : name, undefined, [...path.split(delimiter).filter(Boolean), join(homedir(), '.local', 'bin')]);
 }
 
 /** The Claude executable of the newest installed Claude Code extension, if any. */

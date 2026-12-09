@@ -12,7 +12,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { ServicesAccessor } from '../../../../../editor/browser/editorExtensions.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
-import { AGENT_ACCOUNT_REQUEST_KEY, DEFAULT_AGENT_ACCOUNT_ID, readAgentAccounts, type AgentAccountAction, type IAgentAccount, type IAgentAccountsInfo } from '../../../../../platform/agentHost/common/agentAccounts.js';
+import { AGENT_ACCOUNT_REQUEST_KEY, DEFAULT_AGENT_ACCOUNT_ID, readAgentAccounts, SWITCH_AGENT_ACCOUNT_COMMAND_ID, type AgentAccountAction, type IAgentAccount, type IAgentAccountsInfo } from '../../../../../platform/agentHost/common/agentAccounts.js';
 import { ANTIGRAVITY_AGENT_PROVIDER_ID, CLAUDE_AGENT_PROVIDER_ID, CODEX_AGENT_PROVIDER_ID } from '../../../../../platform/agentHost/common/agent.js';
 import { IAgentHostService } from '../../../../../platform/agentHost/common/agentService.js';
 import { ActionType } from '../../../../../platform/agentHost/common/state/sessionActions.js';
@@ -28,9 +28,6 @@ import { getChatSessionType } from '../../common/model/chatUri.js';
 import { getAgentSessionProviderName } from '../agentSessions/agentSessions.js';
 import { ChatViewId, IChatWidgetService, isIChatViewViewContext } from '../chat.js';
 import { CHAT_CATEGORY } from './chatActions.js';
-
-/** Switches the account of the agent that the argument names, a provider id, or of the chat view's selected tab. */
-export const SWITCH_AGENT_ACCOUNT_COMMAND_ID = 'workbench.action.chat.switchAgentAccount';
 
 /** The agents that can change their account, by session type. */
 const AGENTS: ReadonlyMap<string, string> = new Map<string, string>([
@@ -70,8 +67,11 @@ class SwitchAgentAccountAction extends Action2 {
 		});
 	}
 
-	/** @param provider The agent whose account to switch. By default, that of the chat view's selected tab. */
-	override async run(accessor: ServicesAccessor, provider?: string): Promise<void> {
+	/**
+	 * @param provider The agent whose account to switch. By default, that of the chat view's selected tab.
+	 * @param signIn Whether to sign in to another account right away, rather than to pick one.
+	 */
+	override async run(accessor: ServicesAccessor, provider?: string, signIn?: boolean): Promise<void> {
 		const agentHostService = accessor.get(IAgentHostService);
 		const dialogService = accessor.get(IDialogService);
 		const notificationService = accessor.get(INotificationService);
@@ -136,52 +136,54 @@ class SwitchAgentAccountAction extends Action2 {
 			return;
 		}
 
-		const items: (IAccountItem | IQuickPickSeparator)[] = [];
-		for (const account of info.accounts) {
+		if (signIn !== true) {
+			const items: (IAccountItem | IQuickPickSeparator)[] = [];
+			for (const account of info.accounts) {
+				items.push({
+					account,
+					label: account.label ?? (account.id === DEFAULT_AGENT_ACCOUNT_ID ? localize('agentAccount.default', "Default Account") : localize('agentAccount.unknown', "Account")),
+					description: [account.plan, account.id === info.active ? localize('agentAccount.current', "in use") : undefined].filter(Boolean).join(' \u00b7 '),
+					iconClass: ThemeIcon.asClassName(account.id === info.active ? Codicon.check : Codicon.account),
+					buttons: account.id === DEFAULT_AGENT_ACCOUNT_ID ? undefined : [removeButton],
+				});
+			}
+			items.push({ type: 'separator' });
 			items.push({
-				account,
-				label: account.label ?? (account.id === DEFAULT_AGENT_ACCOUNT_ID ? localize('agentAccount.default', "Default Account") : localize('agentAccount.unknown', "Account")),
-				description: [account.plan, account.id === info.active ? localize('agentAccount.current', "in use") : undefined].filter(Boolean).join(' \u00b7 '),
-				iconClass: ThemeIcon.asClassName(account.id === info.active ? Codicon.check : Codicon.account),
-				buttons: account.id === DEFAULT_AGENT_ACCOUNT_ID ? undefined : [removeButton],
+				label: info.multiple ? localize('agentAccount.add', "Add Account...") : localize('agentAccount.replace', "Sign In to Another Account..."),
+				iconClass: ThemeIcon.asClassName(Codicon.add),
 			});
-		}
-		items.push({ type: 'separator' });
-		items.push({
-			label: info.multiple ? localize('agentAccount.add', "Add Account...") : localize('agentAccount.replace', "Sign In to Another Account..."),
-			iconClass: ThemeIcon.asClassName(Codicon.add),
-		});
 
-		let removed: IAgentAccount | undefined;
-		const picked = await quickInputService.pick<IAccountItem>(items, {
-			title: localize('agentAccount.title', "{0} Account", name),
-			placeHolder: info.multiple ? localize('agentAccount.placeholder', "Select the account that {0} uses", name) : undefined,
-			onDidTriggerItemButton: ({ item }) => {
-				removed = item.account;
-				quickInputService.cancel();
-			},
-		});
-
-		if (removed) {
-			const { confirmed } = await dialogService.confirm({
-				type: Severity.Warning,
-				message: localize('agentAccount.confirmRemove', "Sign out of {0} and remove it?", removed.label ?? localize('agentAccount.thisAccount', "this account")),
-				detail: localize('agentAccount.confirmRemoveDetail', "Your chats are kept."),
-				primaryButton: localize('agentAccount.removeButton', "Remove"),
+			let removed: IAgentAccount | undefined;
+			const picked = await quickInputService.pick<IAccountItem>(items, {
+				title: localize('agentAccount.title', "{0} Account", name),
+				placeHolder: info.multiple ? localize('agentAccount.placeholder', "Select the account that {0} uses", name) : undefined,
+				onDidTriggerItemButton: ({ item }) => {
+					removed = item.account;
+					quickInputService.cancel();
+				},
 			});
-			if (confirmed) {
-				await switching('remove', removed.id);
+
+			if (removed) {
+				const { confirmed } = await dialogService.confirm({
+					type: Severity.Warning,
+					message: localize('agentAccount.confirmRemove', "Sign out of {0} and remove it?", removed.label ?? localize('agentAccount.thisAccount', "this account")),
+					detail: localize('agentAccount.confirmRemoveDetail', "Your chats are kept."),
+					primaryButton: localize('agentAccount.removeButton', "Remove"),
+				});
+				if (confirmed) {
+					await switching('remove', removed.id);
+				}
+				return;
 			}
-			return;
-		}
-		if (!picked) {
-			return;
-		}
-		if (picked.account) {
-			if (picked.account.id !== info.active) {
-				await switching('use', picked.account.id);
+			if (!picked) {
+				return;
 			}
-			return;
+			if (picked.account) {
+				if (picked.account.id !== info.active) {
+					await switching('use', picked.account.id);
+				}
+				return;
+			}
 		}
 		if (!info.multiple) {
 			const { confirmed } = await dialogService.confirm({

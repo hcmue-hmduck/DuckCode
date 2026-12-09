@@ -15,6 +15,7 @@ import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import * as os from 'os';
 import { writeSync } from 'fs';
+import { rgDiskPath } from '../../../base/node/ripgrep.js';
 import { getHeapStatistics } from 'node:v8';
 import * as inspector from 'inspector';
 import { AgentHostClaudeAgentEnabledEnvVar, AgentHostClaudeSdkRootEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexAgentEnabledEnvVar, AgentHostCodexAgentSdkRootEnvVar, AgentHostIpcChannels, AgentHostMainProcessConnectionContext, IAgentHostInspectInfo, IAgentHostSocketInfo, IConnectionTrackerService, isAgentEnabled } from '../common/agentService.js';
@@ -69,7 +70,7 @@ import { AGENT_CLIENT_SCHEME } from '../common/agentClientUri.js';
 import { localProcessPathStyle } from '../common/agentHostPathStyle.js';
 import { AGENT_HOST_CLIENT_BYOK_LM_CHANNEL, createAgentHostClientByokLmConnection } from '../common/agentHostClientByokLmChannel.js';
 import { AGENT_HOST_CLIENT_PROXY_CHANNEL, createAgentHostClientProxyConnection } from '../common/agentHostClientProxyChannel.js';
-import { dirname, join } from '../../../base/common/path.js';
+import { delimiter, dirname, join } from '../../../base/common/path.js';
 import { FileAccess } from '../../../base/common/network.js';
 import ErrorTelemetry from '../../telemetry/node/errorTelemetry.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
@@ -104,6 +105,23 @@ void startAgentHost().catch(err => {
  * from crashes and external termination. Node runs `exit` listeners only for
  * `process.exit()` and a drained event loop.
  */
+/**
+ * Lets the shell commands of agents find `rg`, which models expect, on machines where it isn't installed, as is
+ * common on Windows: the copy bundled with the app is added to the end of `PATH`, so an installed one is found first.
+ */
+async function addRipgrepToPath(logService: ILogService): Promise<void> {
+	try {
+		const folder = dirname(await rgDiskPath());
+		const key = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH';
+		const entries = (process.env[key] ?? '').split(delimiter).filter(Boolean);
+		if (!entries.includes(folder)) {
+			process.env[key] = [...entries, folder].join(delimiter);
+		}
+	} catch (error) {
+		logService.warn('Failed to add ripgrep to the PATH of agents', error);
+	}
+}
+
 function installExitDiagnostics(): void {
 	let exitCaller: string | undefined;
 	const exit = process.exit;
@@ -168,6 +186,7 @@ async function startAgentHost(): Promise<void> {
 		disposables.add(registerDevConsoleLogForwarder(logService));
 	}
 	logService.info('Agent Host process started successfully');
+	await addRipgrepToPath(logService);
 
 	// Create the real service implementation that lives in this process
 	let runtime!: IAgentHostRuntime;
